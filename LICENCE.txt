@@ -1,0 +1,73 @@
+KERAOS LICENCE
+
+Copyright (c) 2026 the KeraOS author. All rights reserved except as stated here.
+
+
+1. WHAT THIS COVERS
+
+"KeraOS Software" means the parts made for KeraOS: the desktop shell, the KeraOS
+apps, their interface, icons, wallpapers, cursor, sounds, boot and shutdown
+animations, and the KeraOS name and logo.
+
+It does not cover the open source software that KeraOS is built on. See part 5.
+
+
+2. WHAT YOU MAY DO
+
+- Use KeraOS for free, at home or at work, on as many computers as you like.
+- Share the original, unchanged KeraOS ISO for free, with this licence included.
+- Show KeraOS in screenshots, videos, reviews and articles.
+
+
+3. WHAT YOU MAY NOT DO
+
+- Change the KeraOS Software or make other works from it.
+- Share changed versions of the KeraOS Software, or parts of it on their own.
+- Sell KeraOS, or charge for access to it.
+- Reverse engineer the KeraOS Software, except where the law allows it or where
+  part 5 applies.
+- Use the KeraOS name or logo for another product, or in a way that suggests the
+  KeraOS author supports it.
+
+
+4. NO WARRANTY
+
+KeraOS comes as it is, without any warranty. As far as the law allows, the KeraOS
+author is not liable for lost data, damage or other losses from using it. Back up
+your files before you install it. Rights you have by law as a consumer are not
+affected.
+
+
+5. OPEN SOURCE SOFTWARE
+
+KeraOS includes many programs and libraries by other people, among them the Linux
+kernel, Debian packages, KDE's KWin and Frameworks, Qt, Wine, Mesa and Firefox.
+Each one keeps its own licence, and nothing in this document limits the rights
+those licences give you. You may use, study, change and share them as they allow.
+
+The KeraOS programs use Qt, KDE Frameworks, KDecoration, LayerShellQt, libtaskmanager
+and polkit-qt under the GNU Lesser General Public Licence (LGPL), as separate shared
+libraries. You may replace those libraries with your own versions, and you may
+reverse engineer the KeraOS Software as far as needed to debug such changes.
+
+The window animation effect in /usr/share/kwin/effects/kera_motion is open source
+under the GNU General Public Licence, version 2 or later.
+
+The licence of every package is in /usr/share/doc/<package>/copyright. The full
+texts of the GPL and LGPL are in /usr/share/common-licenses. The font and symbol
+licences are in /usr/share/doc/keraos.
+
+
+6. SOURCE CODE OF THE OPEN SOURCE SOFTWARE
+
+SOURCES.txt, next to this file, lists the exact source package and version of all
+the Debian software in this KeraOS build, with a link to download each one.
+
+Written offer: for at least three years after you received this build of KeraOS,
+anyone can also ask the KeraOS author for the complete source code of the software
+in it that is under the GPL or LGPL, for no more than the cost of sending it. Ask
+through the page where KeraOS is published.
+
+
+KeraOS is not made or endorsed by the Debian project, KDE, The Qt Company, Mozilla,
+WineHQ or Linus Torvalds. Their names and trademarks belong to them.
