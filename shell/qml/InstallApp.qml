@@ -11,9 +11,12 @@ AppWindow { id: w; width: Math.min(760, Screen.width - 32); height: Math.min(660
         ["rocket_launch", "Startup settings change", "KeraOS adds its boot loader and becomes the first thing that starts. It uses the EFI\\debian folder, so it would overwrite a real Debian installed on the same machine."],
         ["power_off", "Power loss", "Turning off or unplugging during the install can leave the computer unable to start. Plug in the charger."],
         ["lock_open", "No disk encryption", "Your files are not encrypted. Anyone with the drive can read them, and the lock screen does not protect against that."],
-        ["bug_report", "This is an alpha", "KeraOS 2 is built on an unfinished Debian 14, and this installer hasn’t been tested on real PCs. Don’t install it on a computer you can’t afford to reset."],
+        ["bug_report", "This is a beta", "KeraOS 2 is built on Debian 14, which isn’t finished yet. The installer works in our tests on virtual PCs, but few real ones have tried it. Don’t install it on a computer you can’t afford to reset."],
         ["usb", "Before you start", "Back up your files to another drive, and make a Windows recovery USB if you want a way back."]]
-    function go() { running = true; msg = ""; Sys.run(["/usr/lib/keraos/kera-install", Theme.dark ? "dark" : "light"], (o, c) => { running = false; if (c) msg = "The installer closed without finishing. Nothing more is running." }) }
+    // on a low screen the dock makes room for the installer's buttons
+    function room(on) { Sys.detach(["gdbus", "call", "--session", "--dest", "org.keraos.shell", "--object-path", "/Shell", "--method", "org.keraos.Shell.stepAside", on ? "true" : "false"]) }
+    Component.onDestruction: if (running) room(false)
+    function go() { running = true; room(true); msg = ""; Sys.run(["/usr/lib/keraos/kera-install", Theme.dark ? "dark" : "light", "" + Math.round(Screen.height)], (o, c) => { running = false; room(false); if (c) msg = "The installer closed without finishing. Nothing more is running." }) }
     Flickable { anchors { left: parent.left; right: parent.right; top: parent.top; bottom: foot.top; margins: 20; bottomMargin: 12 } contentHeight: col.height; clip: true; ScrollBar.vertical: ScrollBar {}
         Column { id: col; width: parent.width - 8; spacing: 12
             Row { spacing: 14; Logo { size: 48; forDark: Theme.dark; anchors.verticalCenter: parent.verticalCenter }

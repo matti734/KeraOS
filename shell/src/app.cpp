@@ -6,6 +6,7 @@
 #include "media.h"
 #include "procs.h"
 #include "sys.h"
+#include "uicache.h"
 #include <QApplication>
 #include <QDir>
 #include <QQmlApplicationEngine>
@@ -14,6 +15,7 @@
 int main(int c, char **v)
 {
     if (c > 1 && !qstrcmp(v[1], "--check")) return 0;
+    useUiCache();
     qputenv("QML_DISABLE_DISTANCEFIELD", "0");
     QApplication a(c, v);
     const QString m = a.arguments().value(1, "settings");
@@ -21,7 +23,7 @@ int main(int c, char **v)
         {"notes", "NotesApp"}, {"devices", "DevicesApp"}, {"store", "StoreApp"}, {"install", "InstallApp"}, {"photos", "PhotosApp"}, {"news", "NewsApp"}, {"report", "ReportApp"}, {"rescue", "RescueApp"}, {"write", "WriteApp"}};
     if (!t.contains(m)) return 2;
     a.setApplicationName("kera-" + m);
-    a.setDesktopFileName("kera-" + m);
+    a.setDesktopFileName(m == "news" ? "kera-settings" : "kera-" + m); // What’s new belongs to Settings in the dock
     a.setFont(QFont("Google Sans Flex", 10));
     a.setWindowIcon(QIcon("/usr/share/keraos/icons/kera-" + m + ".svg"));
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");

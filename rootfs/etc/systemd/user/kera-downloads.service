@@ -1,0 +1,8 @@
+[Unit]
+Description=Check new downloads for viruses
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/lib/keraos/kera-protect downloads
+SuccessExitStatus=1
+Nice=15

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""window-effects wobbly|genie 0/1 | speed FACTOR | cursor THEME SIZE | restore"""
+"""window-effects wobbly|genie 0/1 | glass frosted|liquid | speed FACTOR | cursor THEME SIZE | restore"""
 import configparser, json, os, subprocess, sys
 
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -41,6 +41,9 @@ def apply(kind, args):
         on = args[0] == "1"
         edit("kwinrc", "Plugins", {"magiclampEnabled": "true" if on else "false", "squashEnabled": "false"})
         effect("magiclamp", on)
+    elif kind == "glass":
+        edit("kwinrc", "Effect-kera_glass", {"Style": "liquid" if args[0] == "liquid" else "frosted"})
+        bus("--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", "string:kera_glass")
     elif kind == "speed":
         edit("kdeglobals", "KDE", {"AnimationDurationFactor": str(float(args[0]))})
         bus("--type=signal", "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange", "int32:3", "int32:0")

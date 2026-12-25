@@ -47,10 +47,11 @@ public Q_SLOTS:
     Q_SCRIPTABLE void quickSettings() { Q_EMIT quickRequested(); }
     Q_INVOKABLE QString windowIcon(const QModelIndex &task) const; // the icon the window itself brought along
     Q_INVOKABLE void trim(); // hand freed memory back to the system
+    Q_SCRIPTABLE void stepAside(bool on) { Q_EMIT asideRequested(on); } // the installer needs the whole height of a low screen
     Q_SCRIPTABLE void lock() { Q_EMIT lockRequested(); }
     Q_SCRIPTABLE void screenshot() { Q_EMIT shotRequested(); }
     Q_SCRIPTABLE void clipboard() { Q_EMIT clipRequested(); }
     Q_SCRIPTABLE void snap() { Q_EMIT snapRequested(); } // from the window frame, when the pointer rests on maximise
 Q_SIGNALS:
-    void shotRequested(); void clipRequested(); void snapRequested(); void startRequested(); void quickRequested(); void lockRequested(); void osd(const QString &kind); void mediaKey(const QString &k);
+    void shotRequested(); void clipRequested(); void snapRequested(); void startRequested(); void quickRequested(); void lockRequested(); void asideRequested(bool on); void osd(const QString &kind); void mediaKey(const QString &k);
 };

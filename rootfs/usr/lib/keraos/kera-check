@@ -1,45 +1,106 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-only
-"""Looks for updates and writes what it finds to /run/keraos/update.json. Runs once a day and from Settings."""
+"""Looks for updates and writes what it finds to /run/keraos/update.json. Runs once a day and from Settings.
+
+Two things are kept apart:
+  build, version, label, url, sig, notes, size   a fix or security update for the KeraOS you have
+  upgrade {the same}                             a newer version, such as Alpha to Beta 1. Only offered, never installed by itself
+  stable {label, build, url}                     a finished KeraOS exists while this one is an alpha or beta
+"""
 import json, os, re, subprocess, sys, urllib.request
 
-REPO = "matti734/KeraOS"
+API = "https://api.github.com/repos/matti734/KeraOS/releases?per_page=40"
+RANK = {"alpha": 0, "beta": 1, "rc": 2, "stable": 3}
+STABLE = "/var/lib/keraos/stable.json"
 os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C.UTF-8", DEBIAN_FRONTEND="noninteractive")
-if os.getuid():
-    sys.exit(1)
-os.makedirs("/run/keraos", exist_ok=True)
-with open("/usr/share/keraos/build.json") as f:
-    have = json.load(f)
-found = {"debian": 0}
-bad = 0
-try:
-    req = urllib.request.Request("https://api.github.com/repos/%s/releases?per_page=20" % REPO, headers={"User-Agent": "KeraOS"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        releases = json.load(r)
-    best = None
+
+
+def write(path, data):
+    with open(path + ".new", "w") as f:
+        f.write(data)
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
+
+
+def name(version, channel, stage):
+    return "KeraOS " + version + {"alpha": " Alpha", "beta": " Beta", "rc": " Release Candidate"}.get(channel, "") + (" " + stage if stage and stage != "0" and channel != "stable" else "")
+
+
+def plain(text):
+    """The first part of the release notes, without the marks."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", (text or "").replace("\r", ""))
+    text = re.split(r"\n## (?!New|What)", text)[0]
+    return re.sub(r"^#+ *|[*`>]", "", text, flags=re.M).strip()[:1400]
+
+
+def look(releases, have):
+    """What the list of GitHub releases means for the KeraOS that is installed."""
+    channel = {"release": "stable"}.get(have.get("channel"), have.get("channel", "stable"))
+    mine = (RANK.get(channel, 3), str(have.get("stage", "")))
     series = have["version"].split(".")[0]
+    fix = up = final = None
     for rel in releases:
-        # a stable KeraOS only takes finished releases; an alpha or beta also takes test versions
-        if rel.get("draft") or (rel.get("prerelease") and have.get("channel") == "release"):
+        if rel.get("draft"):
             continue
-        files = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-        for name, url in files.items():
-            m = re.fullmatch(r"KeraOS-(\d+(?:\.\d+)*)-update-(\d+)\.kup", name)
-            if m and m.group(1).split(".")[0] == series and name + ".minisig" in files and int(m.group(2)) > have["build"] and (not best or int(m.group(2)) > best["build"]):
-                notes = re.sub(r"[#*`>]|\[([^\]]*)\]\([^)]*\)", r"\1", (rel.get("body") or "").split("\n## ")[0]).strip()
-                best = {"version": m.group(1), "build": int(m.group(2)), "url": url, "sig": files[name + ".minisig"], "notes": notes[:900]}
-    if best:
-        found.update(best)
-except Exception:
-    bad = 1
-if os.path.exists("/etc/keraos/installed"):
-    if subprocess.run(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=120", "update"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-        out = subprocess.run(["apt-get", "-s", "full-upgrade"], capture_output=True, text=True).stdout
-        found["debian"] = len(re.findall(r"^Inst ", out, re.M))
-        bad = 0
-with open("/run/keraos/update.json.new", "w") as f:
-    json.dump(found, f)
-os.replace("/run/keraos/update.json.new", "/run/keraos/update.json")
-with open("/run/keraos/update", "w") as f:
-    f.write("1\n" if found.get("build") or found["debian"] else "")
-sys.exit(bad)
+        files = {a["name"]: a for a in rel.get("assets", [])}
+        for n, a in files.items():
+            iso = re.fullmatch(r"KeraOS-(\d+)(?:\.\d+)*-\w+-build(\d+)\.iso", n)
+            if iso and not rel.get("prerelease") and iso.group(1) == series and channel != "stable" and int(iso.group(2)) > have["build"]:
+                if not final or int(iso.group(2)) > final["build"]:
+                    final = {"build": int(iso.group(2)), "label": name(have["version"], "stable", ""), "url": rel.get("html_url", "")}
+            m = re.fullmatch(r"KeraOS-(\d+(?:\.\d+)*)-(alpha|beta|rc|stable)(\d*)-(\d+)\.kup", n)
+            if not m or n + ".minisig" not in files or m.group(1).split(".")[0] != series:
+                continue
+            ch, stage, build = m.group(2), m.group(3), int(m.group(4))
+            if build <= have["build"] or (rel.get("prerelease") and channel == "stable") or (ch == "stable" and rel.get("prerelease")):
+                continue
+            it = {"version": m.group(1), "channel": ch, "stage": stage, "label": name(m.group(1), ch, stage), "build": build, "size": a.get("size", 0),
+                  "url": a["browser_download_url"], "sig": files[n + ".minisig"]["browser_download_url"], "notes": plain(rel.get("body"))}
+            if (RANK[ch], stage) == mine:
+                if not fix or build > fix["build"]:
+                    fix = it
+            elif (RANK[ch], int(stage or 0)) > (mine[0], int(mine[1] or 0)):
+                if not up or (RANK[ch], int(stage or 0), build) > (RANK[up["channel"]], int(up["stage"] or 0), up["build"]):
+                    up = it
+            if ch == "stable" and channel != "stable" and (not final or build >= final["build"]):
+                final = {"build": build, "label": it["label"], "url": rel.get("html_url", "")}
+    return fix, up, final
+
+
+def main():
+    if os.getuid():
+        sys.exit(1)
+    os.makedirs("/run/keraos", exist_ok=True)
+    os.makedirs("/var/lib/keraos", exist_ok=True)
+    with open("/usr/share/keraos/build.json") as f:
+        have = json.load(f)
+    found = {"debian": 0}
+    bad = 0
+    try:
+        req = urllib.request.Request(API, headers={"User-Agent": "KeraOS", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            fix, up, final = look(json.load(r), have)
+        if fix:
+            found.update(fix)
+        if up:
+            found["upgrade"] = up
+        if final:
+            found["stable"] = final
+            write(STABLE, json.dumps(final))
+        elif os.path.exists(STABLE):
+            os.remove(STABLE)
+    except Exception as e:
+        print("GitHub:", e, file=sys.stderr)
+        bad = 1
+    if os.path.exists("/etc/keraos/installed"):
+        if subprocess.run(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=120", "update"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            out = subprocess.run(["apt-get", "-s", "full-upgrade"], capture_output=True, text=True).stdout
+            found["debian"] = len(re.findall(r"^Inst ", out, re.M))
+            bad = 0
+    write("/run/keraos/update.json", json.dumps(found))
+    write("/run/keraos/update", "1\n" if found.get("build") or found["debian"] else "")
+    sys.exit(bad)
+
+
+if __name__ == "__main__":
+    main()

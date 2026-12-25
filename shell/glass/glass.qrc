@@ -1,0 +1,1 @@
+<RCC><qresource prefix="/kera/glass"><file>pass.vert</file><file>glass.vert</file><file>downsample.frag</file><file>upsample.frag</file><file>glass.frag</file></qresource></RCC>

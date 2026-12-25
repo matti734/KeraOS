@@ -4,6 +4,7 @@ import calamares.slideshow 1.0
 Presentation { id: p
     function onActivate() {}
     function onLeave() {}
+    Rectangle { anchors.fill: parent; color: "@BG@" }
     Image { id: im; anchors.fill: parent; anchors.margins: 16; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: "file:///usr/share/keraos/wallpapers/scenes/desert-1-@SCENE@.webp"
         Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0.45; color: "#00000000" } GradientStop { position: 1; color: "#b3140a06" } } }
         Column { x: 44; y: parent.height - height - 40; width: parent.width - 88; spacing: 8

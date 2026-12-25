@@ -1,0 +1,8 @@
+[Unit]
+Description=Check after starting that the last KeraOS update works
+ConditionPathExists=/var/lib/keraos/pending
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=20s
+[Install]
+WantedBy=timers.target

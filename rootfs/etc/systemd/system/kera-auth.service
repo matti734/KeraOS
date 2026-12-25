@@ -1,0 +1,23 @@
+[Unit]
+Description=KeraOS pattern and face unlock
+Requires=kera-auth.socket
+[Service]
+ExecStart=/usr/lib/keraos/kera-auth
+StateDirectory=keraos
+StateDirectoryMode=0755
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_AUDIT_WRITE CAP_SETUID CAP_FOWNER
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+MemoryMax=600M

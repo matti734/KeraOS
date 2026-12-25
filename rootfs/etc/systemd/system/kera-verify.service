@@ -1,0 +1,10 @@
+[Unit]
+Description=Make sure the last KeraOS update starts
+ConditionPathExists=/var/lib/keraos/pending
+After=local-fs.target
+Before=graphical.target keraos-session.service
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/keraos/kera-verify start
+[Install]
+WantedBy=multi-user.target

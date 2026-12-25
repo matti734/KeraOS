@@ -1,0 +1,12 @@
+[Unit]
+Description=KeraOS firewall
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=network-pre.target sysinit.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/keraos/kera-protect firewall load
+[Install]
+WantedBy=sysinit.target

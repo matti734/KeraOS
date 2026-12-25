@@ -2,6 +2,8 @@
 // KeraOS system backend: settings, power, audio, processes and PAM, exposed to QML as `Sys`.
 #pragma once
 #include <QHash>
+#include <QRegion>
+#include <QSet>
 #include <QObject>
 #include <QColor>
 #include <QDBusMessage>
@@ -60,8 +62,11 @@ public:
     Q_INVOKABLE QStringList list(const QString &dir, const QStringList &patterns = {}) const;
     bool installed() const { return exists("/etc/keraos/installed"); }
     QString home() const;
-    Q_INVOKABLE void blur(QWindow *w, const QVariantList &rects);
+    Q_INVOKABLE void blur(QWindow *w, const QVariantList &rects); // takes effect together with the next frame of this window
     Q_INVOKABLE void checkPassword(const QString &pw, const QJSValue &cb);
+    // Pattern and face unlock (kera-auth). cb gets every answer as an object; the last one has "ok". Returns an id for authStop.
+    Q_INVOKABLE int auth(const QVariantMap &request, const QJSValue &cb);
+    Q_INVOKABLE void authStop(int id);
     Q_INVOKABLE void refreshNet();
     Q_INVOKABLE void refreshVolume();
     Q_INVOKABLE void refreshUser() { Q_EMIT userChanged(); }
@@ -75,10 +80,13 @@ public:
     bool canBlur() const;
 public Q_SLOTS:
     void upowerChanged();
+    void netChangedSoon() { m_netSoon.start(); }
 Q_SIGNALS:
     void themeChanged(); void prefsChanged(); void batteryChanged(); void brightnessChanged();
     void volumeChanged(); void netChanged(); void userChanged(); void btChanged(); void blurChanged();
 private:
+    QHash<QWindow *, QRegion> m_blur; QSet<QWindow *> m_known, m_blurred;
+    QHash<int, class QLocalSocket *> m_auth;
     QHash<int, class QProcess *> m_streams; int m_streamId = 0;
     void load();
     QString m_conf, m_bl;
@@ -87,5 +95,6 @@ private:
     bool m_hasBat = false, m_charging = false, m_plugged = false, m_muted = false;
     int m_pct = 0, m_secs = 0, m_health = 0, m_cycles = 0, m_blMax = 1;
     qreal m_bright = 1, m_vol = 0.5;
-    QTimer m_netT;
+    int signal() const;
+    QTimer m_netT, m_netSoon;
 };

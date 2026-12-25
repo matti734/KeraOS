@@ -7,7 +7,7 @@
 
 <p align="center">A desktop OS with frosted glass, its own shell and apps, and support for Windows and Linux programs.</p>
 
-<p align="center"><a href="https://github.com/matti734/KeraOS/releases"><b>Download KeraOS 1.1 "Phoenix"</b></a> · <a href="https://github.com/matti734/KeraOS/releases">Try KeraOS 2 "Horizon" Alpha</a></p>
+<p align="center"><a href="https://github.com/matti734/KeraOS/releases"><b>Download KeraOS 1.1 "Phoenix"</b></a> · <a href="https://github.com/matti734/KeraOS/releases">Try KeraOS 2 "Horizon" Beta 1</a></p>
 
 ## Which one?
 
@@ -15,10 +15,12 @@ Each version is on the [Releases](https://github.com/matti734/KeraOS/releases) p
 
 | | KeraOS 1.1 "Phoenix" | KeraOS 2 "Horizon" |
 |---|---|---|
-| **State** | Stable | Alpha, for trying out |
+| **State** | Stable. Build 2749 is its last planned security update | Beta 1, for trying out |
 | **Built on** | Debian 13 | Debian 14 testing, which isn't finished |
-| **Updates** | Yes, signed, in Settings | Yes, and you can undo them |
-| **Extras** | | 3D wallpapers with the real sun and moon, Proton for games, app pages in the Store, KeraWrite, screenshots, clipboard history |
+| **Updates** | Yes, signed, in Settings | Yes, signed, and you can undo them. New versions are offered, never forced |
+| **Protection** | Virus checks and a firewall | Virus checks and a firewall |
+| **Unlock with** | Password | Password, pattern, or your face with an infrared camera |
+| **Extras** | | Real-time frosted or Liquid Glass, 3D wallpapers with the real sun and moon, Proton for games, app pages in the Store, KeraWrite, screenshots, clipboard history |
 | **Code** | Closed source | Open source, GPL-3.0, in this repository |
 
 ![The KeraOS start menu](images/start-menu.png)
@@ -27,6 +29,7 @@ Each version is on the [Releases](https://github.com/matti734/KeraOS/releases) p
 
 - **Its own desktop:** start menu, control centre, lock screen, widgets, and live and dynamic wallpapers
 - **Its own apps:** Files, Settings, Store, Notepad, Calculator, Task Manager and Device Manager
+- **Protection:** ClamAV checks new downloads and Windows programs before they open, and a firewall blocks what comes in from outside
 - **Windows programs:** many .exe files run through Wine. KeraOS 2 adds Proton for games
 - **Linux apps:** install them from Flathub in the Store
 - **Lots to change:** accent colours, clock styles, and four taskbar and dock styles

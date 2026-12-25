@@ -5,6 +5,9 @@ xdg-user-dirs-update
 flatpak remote-add --user --if-not-exists flathub /usr/share/keraos/flathub.flatpakrepo 2>/dev/null &
 # clipboard history
 pkill -u "$(id -u)" -f 'wl-paste --watch' ; setsid -f /usr/lib/keraos/clip watch >/dev/null 2>&1
+# glass: if our effect didn't load, use KWin's own blur
+FX="gdbus call --session --dest org.kde.KWin --object-path /Effects --method"
+ls /dev/dri/renderD* >/dev/null 2>&1 && { $FX org.freedesktop.DBus.Properties.Get org.kde.kwin.Effects loadedEffects 2>/dev/null | grep -qE "kera_glass|'blur'" || $FX org.kde.kwin.Effects.loadEffect blur >/dev/null 2>&1; }
 # touchpad defaults: tap to click and natural scrolling
 sleep 2; D=org.kde.KWin; P=/org/kde/KWin/InputDevice
 [ -e "$HOME/.config/keraos/touchpad" ] || for d in $(gdbus introspect --session --dest $D --object-path $P -p 2>/dev/null | grep -oE 'event[0-9]+' | sort -u); do

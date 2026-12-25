@@ -1,43 +1,158 @@
-#!/bin/sh
-# KeraOS system summary.
-o=$(printf '\033[38;5;208m'); l=$(printf '\033[38;5;223m'); b=$(printf '\033[1m'); n=$(printf '\033[0m')
-json=/usr/share/keraos/build.json
-build=$(sed -n 's/.*"build":\([0-9]*\).*/\1/p' "$json" 2>/dev/null)
-case $(sed -n 's/.*"channel":"\([a-z]*\)".*/\1/p' "$json" 2>/dev/null) in alpha) ch=" Alpha";; beta) ch=" Beta";; rc) ch=" RC";; *) ch="";; esac
-host=$(cat /etc/hostname 2>/dev/null)
-model="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
-cpu=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1)
-gpu=$(lspci 2>/dev/null | grep -Ei 'vga|3d|display' | head -1 | cut -d: -f3- | sed 's/^ //; s/ (rev.*//')
-mem=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf "%.1f / %.1f GB",(t-a)/1048576,t/1048576}' /proc/meminfo)
-up=$(awk '{printf "%dh %dm",$1/3600,($1%3600)/60}' /proc/uptime)
-disk=$(df -h / 2>/dev/null | awk 'NR==2{print $3" / "$2}')
-row() { printf '  %s%s%-8s%s %s\n' "$b" "$o" "$1" "$n" "$2"; }
-info() {
-  printf '  %s%s%s%s@%s%s%s%s\n' "$b" "$o" "$(id -un)" "$n" "$b" "$o" "$host" "$n"
-  echo '  --------------------'
-  row OS "KeraOS 2 Horizon$ch"
-  row Build "${build:-?}"
-  row Kernel "$(uname -r)"
-  row Uptime "$up"
-  row Desktop "KeraOS Horizon"
-  row Model "$model"
-  row CPU "$cpu"
-  row GPU "${gpu:-Unknown}"
-  row Memory "$mem"
-  row Disk "$disk"
-}
-art() {
-  printf '%s\n' \
-"$l  ███  $o      ▄███" \
-"$l  ███  $o     ███▀ " \
-"$l  ███  $o   ▄███▀  " \
-"$l  ███  $o ▄███▀    " \
-"$l  ███  $o ▀███▄    " \
-"$l  ███  $o   ▀███▄  " \
-"$l  ███  $o     ▀███▄" \
-"$l  ███  $o       ▀███"
-}
-echo
-art; printf '%s\n' "$n"
-info
-printf '\n  '; for c in 52 88 124 166 202 208 214 223; do printf '\033[48;5;%sm    ' "$c"; done; printf '%s\n\n' "$n"
+#!/usr/bin/python3 -IS
+# SPDX-License-Identifier: GPL-3.0-only
+"""kfetch: this PC and its KeraOS at a glance.  kfetch [--short] [--no-logo] [--plain] [--json]"""
+import glob, json, os, re, sys, time
+
+HELP = "kfetch [--short] [--no-logo] [--plain] [--json]\n  --short    the most important lines\n  --no-logo  text only\n  --plain    without colours\n  --json     for scripts"
+A = set(sys.argv[1:])
+if A & {"-h", "--help"}:
+    print(HELP); sys.exit()
+plain = "--plain" in A or "NO_COLOR" in os.environ or not sys.stdout.isatty() and "--color" not in A
+SH = "/usr/share/keraos/"
+
+
+def rd(p, d=""):
+    try:
+        with open(p, errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return d
+
+
+def js(p):
+    try:
+        return json.loads(rd(p, "{}"))
+    except ValueError:
+        return {}
+
+
+def gb(b):
+    return "%.1f GB" % (b / 1e9) if b < 1e11 else "%d GB" % (b / 1e9)
+
+
+def out(*c):
+    import subprocess
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def pci(vendor, device):
+    v = d = ""
+    try:
+        with open("/usr/share/misc/pci.ids", errors="replace") as f:
+            for l in f:
+                if l[0] == "#" or l == "\n":
+                    continue
+                if l[0] != "\t":
+                    if v:
+                        break
+                    if l.startswith(vendor):
+                        v = l[6:].strip()
+                elif v and l.startswith("\t" + device):
+                    d = l[7:].strip()
+                    break
+    except OSError:
+        pass
+    v = re.sub(r".*\[(.*)\].*", r"\1", v).replace(" Corporation", "").replace("AMD/ATI", "AMD")
+    m = re.search(r"\[(.*)\]", d)
+    return (v + " " + (m.group(1) if m else d)).strip()
+
+
+build = js(SH + "build.json")
+home = os.environ.get("HOME", "/")
+prefs = js(home + "/.config/keraos/prefs.json")
+osr = dict(l.split("=", 1) for l in rd("/etc/os-release").splitlines() if "=" in l)
+name = osr.get("PRETTY_NAME", '"KeraOS"').strip('"')
+user = os.environ.get("USER") or os.environ.get("LOGNAME") or "kera"
+rows, bars = [], {}
+add = lambda k, v: v and rows.append((k, v))
+
+add("OS", name.replace("(", "“").replace(")", "”"))
+add("Build", str(build.get("build", "")))
+dmi = "/sys/class/dmi/id/"
+vend, model = rd(dmi + "sys_vendor"), rd(dmi + "product_name")
+vend = re.sub(r",? (Inc\.?|Corporation|Corp\.?|Ltd\.?|Co\.)$", "", vend)
+junk = ("To Be Filled", "System manufacturer", "System Product", "Default string", "Not Specified")
+if any(model.startswith(j) for j in junk):
+    vend, model = rd(dmi + "board_vendor"), rd(dmi + "board_name")
+add("PC", model if model.lower().startswith(vend.lower()) else (vend + " " + model).strip())
+add("Kernel", os.uname().release)
+up = int(float(rd("/proc/uptime", "0").split()[0]))
+d, h, m = up // 86400, up // 3600 % 24, up // 60 % 60
+add("Uptime", " ".join(x for x in ("%dd" % d if d else "", "%dh" % h if h or d else "", "%dm" % m) if x))
+if "--short" not in A:
+    n = len(re.findall(r"^Status: install ok installed", rd("/var/lib/dpkg/status"), re.M))
+    fl = sum(len(glob.glob(p + "/app/*")) for p in ("/var/lib/flatpak", home + "/.local/share/flatpak"))
+    add("Packages", "%d%s" % (n, ", %d from the Store" % fl if fl else ""))
+    style = {"islands": "Islands", "ember": "Ember"}.get(prefs.get("style"), "Original")
+    add("Desktop", "Horizon, %s, %s%s" % (style, "dark" if prefs.get("dark", True) else "light", ", liquid glass" if prefs.get("glass") == "liquid" else ""))
+    res = []
+    for c in sorted(glob.glob("/sys/class/drm/card*-*")):
+        if rd(c + "/status") == "connected":
+            res.append((rd(c + "/modes").split("\n") or [""])[0].replace("x", " × "))
+    add("Screen", ", ".join(r for r in res if r))
+cpu = re.search(r"^model name\s*:\s*(.*)$", rd("/proc/cpuinfo"), re.M)
+cpu = re.sub(r"\((R|TM|tm)\)|\bCPU\b|@.*|\d+-Core Processor|Processor|with Radeon.*", "", cpu.group(1) if cpu else os.uname().machine)
+add("Processor", "%s, %d threads" % (re.sub(r"\s+", " ", cpu).strip(), os.cpu_count() or 1))
+gpus = []
+for c in sorted(glob.glob("/sys/class/drm/card[0-9]")):
+    v, dv = rd(c + "/device/vendor")[2:], rd(c + "/device/device")[2:]
+    if v:
+        gpus.append(pci(v, dv) or v + ":" + dv)
+add("Graphics", ", ".join(gpus))
+mi = {l.split(":")[0]: int(l.split()[1]) * 1024 for l in rd("/proc/meminfo").splitlines() if len(l.split()) > 1}
+tot, used = mi.get("MemTotal", 1), mi.get("MemTotal", 1) - mi.get("MemAvailable", 0)
+add("Memory", "%s of %s" % (gb(used), gb(tot))); bars["Memory"] = used / tot
+s = os.statvfs("/"); dt = s.f_blocks * s.f_frsize or 1; du = dt - s.f_bfree * s.f_frsize
+add("Disk", "%s of %s" % (gb(du), gb(dt))); bars["Disk"] = du / dt
+for b in glob.glob("/sys/class/power_supply/BAT*"):
+    p = rd(b + "/capacity")
+    if p.isdigit():
+        add("Battery", "%s%%%s" % (p, {"Charging": ", charging", "Full": ", full"}.get(rd(b + "/status"), ""))); bars["Battery"] = int(p) / 100
+        break
+if "--short" not in A:
+    pr = js("/var/lib/keraos/protection.json")
+    if pr:
+        add("Protection", "On" if pr.get("ready") else "Needs attention")
+if "--json" in A:
+    print(json.dumps(dict(rows), ensure_ascii=False, indent=1)); sys.exit()
+
+C = (lambda n, t: t) if plain else (lambda n, t: "\033[%sm%s\033[0m" % (n, t))
+strip = lambda t: re.sub(r"\033\[[0-9;]*m", "", t)
+
+
+def bar(x, w=10):
+    x = min(1.0, max(0.0, x)); n = round(x * w)
+    col = "38;2;255;95;82" if x > .9 else "38;2;255;157;87"
+    return C(col, "━" * n) + C("38;5;240", "━" * (w - n))
+
+
+try:
+    width = os.get_terminal_size().columns
+except OSError:
+    width = 100
+kw = max(len(k) for k, _ in rows) + 2
+text = [C("1;38;2;255;157;87", user) + C("38;5;245", " on ") + C("1;38;2;255;242;230", rd("/etc/hostname", "keraos")), ""]
+logo = [] if "--no-logo" in A else rd(SH + "kfetch-logo").split("\n") if not plain and rd(SH + "kfetch-logo") else []
+logo = [l for l in open(SH + "kfetch-logo").read().split("\n") if l] if logo else []
+lw = max([len(strip(l)) for l in logo] or [0])
+side = logo and width >= lw + kw + 34
+room = width - (lw + 6 if side else 2) - kw - 1
+for k, v in rows:
+    extra = "  " + bar(bars[k]) if k in bars and room > len(v) + 12 else ""
+    if len(v) > room > 12:
+        v = v[: room - 1].rstrip() + "…"
+    text.append(C("38;2;255;157;87", k.ljust(kw)) + v + extra)
+if not plain:
+    text += ["", "".join("\033[38;2;%sm●\033[0m " % c for c in ("90;40;12", "150;62;14", "205;84;18", "242;107;29", "255;138;60", "255;160;46", "255;200;130", "255;244;232"))]
+print()
+if side:
+    pad = max(0, (len(text) - len(logo)) // 2)
+    for i in range(max(len(text), len(logo) + pad)):
+        l = logo[i - pad] if 0 <= i - pad < len(logo) else ""
+        print("  " + l + " " * (lw - len(strip(l)) + 4) + (text[i] if i < len(text) else ""))
+else:
+    print("\n".join("  " + l for l in ([*logo, ""] if logo and width >= lw + 4 else []) + text))
+print()

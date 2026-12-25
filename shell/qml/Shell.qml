@@ -10,22 +10,27 @@ QtObject {
     property bool snapOpen: false
     property bool shotOpen: false
     property real pillW: 520
-    property bool locked: false
+    property real startX: 0; property real quickX: 0; property real calX: 0 // the buttons that panels grow out of
+    property bool startShown: false // Ember: the menu has taken the place of the pill
+    property bool locked: !!Sys.installed // from the very first moment, so the dock never shows before the lock screen
     property bool setup: !Sys.installed && !Sys.prefs.setupDone
     property bool deskIn: !setup
+    property bool aside: false
     property var notes: []
+    property var stableInfo: null; property bool stableAsked: false
     readonly property bool dnd: !!Sys.prefs.dnd
     readonly property var primary: Qt.application.screens[0]
     function closeAll() { startOpen = quickOpen = calOpen = clipOpen = snapOpen = false }
     function toggle(n) { const v = !root[n]; closeAll(); if (!locked && !setup) root[n] = v }
     function lock() { closeAll(); if (!setup) locked = true }
-    function launch(id, files) { closeAll(); if (id.startsWith("settings:")) return settings(id.slice(9)); Apps.launch(id, files || []) }
+    function launch(id, files) { if (locked) return; closeAll(); if (id.startsWith("settings:")) return settings(id.slice(9)); Apps.launch(id, files || []) }
     function settings(p) { closeAll(); Sys.detach(["kera-app", "settings", p || ""]) }
     function dropNote(id) { notes = notes.filter(n => n.id !== id) }
     onLockedChanged: if (!locked) { deskIn = false; Qt.callLater(() => deskIn = true) }
     property Connections c1: Connections { target: Surface
         function onStartRequested() { root.toggle("startOpen") }
         function onQuickRequested() { root.toggle("quickOpen") }
+        function onAsideRequested(on) { root.aside = on }
         function onLockRequested() { root.lock() }
         function onClipRequested() { root.toggle("clipOpen") }
         function onSnapRequested() { if (!root.snapOpen) root.toggle("snapOpen") }
@@ -66,7 +71,10 @@ QtObject {
     property SkyClock sky: SkyClock { }
     property Timer settle: Timer { interval: 12000; running: true; onTriggered: { gc(); Surface.trim() } }
     property Instantiator auth: Instantiator { active: Polkit.active; delegate: AuthDialog { } }
+    // Test versions: once per start, after signing in, say that a stable KeraOS is out.
+    property Timer stableT: Timer { interval: 5000; running: !root.locked && !root.setup && Sys.installed && !root.stableAsked && Theme.build.channel !== "release"; onTriggered: { root.stableAsked = true; if (Sys.prefs.stableManual) return; try { const i = JSON.parse(Sys.read("/var/lib/keraos/stable.json") || "null"); if (i && i.build > Theme.build.build) root.stableInfo = i } catch (e) {} } }
+    property Instantiator stablew: Instantiator { active: !!root.stableInfo && !root.locked; delegate: StableNotice { shell: root; info: root.stableInfo } }
     property Timer newsT: Timer { interval: 1500; repeat: true; onTriggered: if (!root.locked) { stop(); Sys.detach(["kera-app", "news"]) } }
-    property Timer volT: Timer { interval: 2500; running: true; repeat: true; onTriggered: Sys.refreshVolume() }
+    property Timer volT: Timer { interval: root.quickOpen ? 2000 : 15000; running: !root.locked; repeat: true; onTriggered: Sys.refreshVolume() }
     Component.onCompleted: { if (Sys.installed) locked = true; if (Sys.installed && Theme.build.build && Sys.prefs.lastBuild !== Theme.build.build) { if (Sys.prefs.lastBuild) newsT.start(); Sys.setPref("lastBuild", Theme.build.build) } Sys.detach(["/usr/lib/keraos/session-ready"]) }
 }

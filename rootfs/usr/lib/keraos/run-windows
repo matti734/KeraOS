@@ -243,6 +243,9 @@ def main(argv):
 
     program = os.path.realpath(argv[0])
     name = os.path.basename(program)
+    # a quick look for viruses the first time a file is opened; a threat goes to quarantine and doesn't start
+    if subprocess.run(["/usr/lib/keraos/kera-protect", "exe", program]).returncode == 1:
+        return 1
     stem = re.sub(r"\.(exe|msi)$", "", name, flags=re.I)
     msi = name.lower().endswith(".msi")
     installer = msi or bool(re.search(r"setup|install", stem, re.I))

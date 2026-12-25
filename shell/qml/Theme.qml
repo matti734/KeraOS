@@ -27,7 +27,9 @@ QtObject { id: root
     readonly property color error: dark ? "#ffb4ab" : "#ba1a1a"
     readonly property color errorC: dark ? "#7a1410" : "#ffdad6"
     readonly property color inkErrorC: dark ? "#ffdad6" : "#410002"
-    readonly property color glass: stock ? (Sys.canBlur ? (dark ? "#991c1511" : "#b3fff6f0") : dark ? "#f41c1511" : "#f6fff6f0") : Qt.alpha(surface, Sys.canBlur ? (dark ? 0.62 : 0.72) : 0.96)
+    // Frosted or liquid. Liquid glass is clearer, so what is behind it shows and bends at the edges.
+    readonly property bool liquid: Sys.canBlur && Sys.prefs.glass === "liquid"
+    readonly property color glass: Qt.alpha(stock ? (dark ? "#1c1511" : "#fff6f0") : surface, !Sys.canBlur ? 0.96 : liquid ? (dark ? 0.42 : 0.46) : dark ? 0.6 : 0.7)
     readonly property color glassEdge: dark ? "#26ffffff" : "#80ffffff"
     readonly property color glassFill: dark ? "#1cffffff" : "#90ffffff"
     readonly property color hover: dark ? "#14ffffff" : "#12381500"

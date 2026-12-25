@@ -1,0 +1,6 @@
+[Unit]
+Description=The last KeraOS update works
+ConditionPathExists=/var/lib/keraos/pending
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/keraos/kera-verify ok

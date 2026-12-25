@@ -7,7 +7,7 @@ GlassWindow { id: w; property var shell; readonly property bool open: shell.snap
     onOpenChanged: if (ready) { if (open) { const g = Surface.activeGeometry(); if (g.width < 1) { shell.closeAll(); return } Surface.margins(w, Math.max(6, Math.min(Screen.width - width - 6, g.x - screen.virtualX + 20)), Math.max(6, g.y - screen.virtualY + 38), 0, 0); visible = true; inn.restart(); bye.interval = 2600; bye.restart() } else visible = false }
     function go(n) { w.shell.closeAll(); Surface.windowAction(n) }
     Timer { id: bye; interval: 2600; onTriggered: w.shell.closeAll() }
-    ParallelAnimation { id: inn; Anim { target: card; property: "scale"; from: 0.8; to: 1; kind: "fast" } NumberAnimation { target: card; property: "opacity"; from: 0.3; to: 1; duration: 120 } }
+    ParallelAnimation { id: inn; Anim { target: card; property: "scale"; from: 0.1; to: 1 } }
     Glass { id: card; x: 6; y: 6; width: 360; height: 164; radius: 26; transformOrigin: Item.TopLeft
         HoverHandler { onHoveredChanged: if (hovered) bye.stop(); else { bye.interval = 500; bye.restart() } }
         Txt { x: 20; y: 12; text: "Place this window"; font.pixelSize: 13; font.weight: Font.DemiBold }

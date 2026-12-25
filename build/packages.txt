@@ -10,5 +10,5 @@ libkscreen-bin xdg-desktop-portal xdg-desktop-portal-kde xdg-utils xdg-user-dirs
 konsole kwrite plymouth plymouth-themes fonts-noto-core fonts-noto-color-emoji
 wine wine64 wine-binfmt flatpak
 linux-image-amd64 firefox firmware-iwlwifi firmware-intel-graphics firmware-intel-misc firmware-sof-signed firmware-realtek firmware-atheros firmware-mediatek firmware-amd-graphics
-wl-clipboard cliphist bubblewrap minisign cups cups-client cups-filters ipp-usb avahi-daemon libnss-mdns python3
+clamav clamav-freshclam nftables wl-clipboard cliphist bubblewrap minisign cups cups-client cups-filters ipp-usb avahi-daemon libnss-mdns python3
 calamares calamares-settings-debian ffmpeg qml6-module-qtmultimedia qml6-module-qtquick-dialogs grub-efi-amd64-signed shim-signed grub-pc-bin grub2-common efibootmgr os-prober dosfstools ntfs-3g e2fsprogs btrfs-progs squashfs-tools exfatprogs fdisk libgles2

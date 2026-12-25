@@ -1,40 +1,61 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Installs KeraOS and Debian updates. Saves a copy of the system first, checks that the desktop still loads
-# afterwards, and goes back by itself if it doesn't. The last line printed is shown in Settings.
+# kera-update            fixes for the KeraOS you have, and Debian's updates
+# kera-update upgrade    moves to the newer version found by kera-check, for example from Alpha to Beta 1
+# Saves a copy of the system first, checks that the desktop still loads afterwards, and goes back by itself if it doesn't.
+# After the restart kera-verify makes sure that the desktop really came up. The last line printed is shown in Settings.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+main() {
 [ "$(id -u)" = 0 ] && [ -e /etc/keraos/installed ] || exit 1
-mkdir -p /run/keraos; exec 9>/run/keraos/lock; flock -n 9 || { echo "Another update is already running."; exit 1; }
-L=/var/log/kera-update.log; echo "== $(date)" >> $L; W=$(mktemp -d /var/tmp/kera-update.XXXX); trap 'rm -rf "$W" /run/keraos/progress' EXIT
-say() { echo "$1" > /run/keraos/progress; }
-get() { python3 -c 'import json,sys; print(json.load(open("/run/keraos/update.json")).get(sys.argv[1]) or "")' "$1" 2>/dev/null; }
-say "Looking for updates"; dpkg --configure -a >>$L 2>&1; /usr/lib/keraos/kera-check || { echo "Couldn’t reach the update servers. Nothing changed."; exit 1; }
-B=$(get build); D=$(get debian); [ -z "$B" ] && [ "${D:-0}" = 0 ] && { echo "KeraOS is up to date."; exit 0; }
+KIND=update; [ "$1" = upgrade ] && KIND=upgrade
+mkdir -p /run/keraos /var/lib/keraos; exec 9>/run/keraos/lock; flock -n 9 || { echo "Another update is already running."; exit 1; }
+L=/var/log/kera-update.log; echo "== $(date) $KIND" >> $L; W=$(mktemp -d /var/tmp/kera-update.XXXX); trap 'rm -rf "$W" /run/keraos/progress' EXIT
+say() { echo "$1" > /run/keraos/progress; echo "$(date +%T) $1" >> $L; }
+stop() { echo "$1"; echo "$1" >> $L; exit 1; }
+get() { python3 -Ic 'import json,sys
+d=json.load(open("/run/keraos/update.json")); d=d.get("upgrade") or {} if sys.argv[2]=="upgrade" else d
+print(d.get(sys.argv[1]) or "")' "$1" $KIND 2>/dev/null; }
+field() { python3 -Ic 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$1" "$2" 2>/dev/null; }
+say "Looking for updates"; dpkg --configure -a >>$L 2>&1; /usr/lib/keraos/kera-check 2>>$L || stop "Couldn’t reach the update servers. Nothing changed."
+B=$(get build); D=0; [ $KIND = update ] && D=$(get debian); NAME=$(get label)
+[ -z "$B" ] && [ "${D:-0}" = 0 ] && { echo "KeraOS is up to date."; exit 0; }
+HAVE=$(field /usr/share/keraos/build.json build)
+FREE=$(df --output=avail -B1M / | tail -1); [ "$FREE" -gt 2500 ] || stop "The drive is too full: an update needs about 2.5 GB free. Nothing changed."
+for b in /sys/class/power_supply/BAT*; do [ -r "$b/capacity" ] && [ "$(cat "$b/capacity")" -lt 20 ] && [ "$(cat "$b/status" 2>/dev/null)" = Discharging ] && stop "The battery is below 20%. Plug in the PC and try again."; done
 if [ -n "$B" ]; then
-  say "Downloading KeraOS"; U=$(get url); S=$(get sig)
-  curl -fsSL --proto '=https' --retry 3 -o "$W/u.kup" "$U" && curl -fsSL --proto '=https' --retry 3 -o "$W/u.kup.minisig" "$S" || { echo "The download didn’t finish. Nothing changed."; exit 1; }
+  U=$(get url); S=$(get sig); Z=$(get size); say "Downloading ${NAME:-KeraOS}"
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-filesize 1500000000 -o "$W/u.kup" "$U" 2>>$L & P=$!
+  while kill -0 $P 2>/dev/null; do sleep 1; n=$(stat -c %s "$W/u.kup" 2>/dev/null || echo 0); [ "${Z:-0}" -gt 0 ] && echo "Downloading ${NAME:-KeraOS}, $((n * 100 / Z))%" > /run/keraos/progress; done
+  wait $P && curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$W/u.kup.minisig" "$S" 2>>$L || stop "The download didn’t finish. Nothing changed."
   # only files signed with the KeraOS key are accepted
-  minisign -Vq -p /usr/share/keraos/update.pub -m "$W/u.kup" -x "$W/u.kup.minisig" >>$L 2>&1 || { echo "This update isn’t signed by KeraOS, so it wasn’t installed."; exit 1; }
-  mkdir "$W/x"; tar -C "$W/x" --zstd -xf "$W/u.kup" >>$L 2>&1 && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build"])' "$W/x/build.json")" = "$B" ] || { echo "The update file is damaged. Nothing changed."; exit 1; }
+  minisign -Vq -p /usr/share/keraos/update.pub -m "$W/u.kup" -x "$W/u.kup.minisig" >>$L 2>&1 || stop "This update isn’t signed by KeraOS, so it wasn’t installed."
+  mkdir "$W/x"; tar -C "$W/x" --zstd -xf "$W/u.kup" >>$L 2>&1 || stop "The update file is damaged. Nothing changed."
+  # what is inside has to be what was offered, newer than this KeraOS, and made for it
+  python3 -Ic 'import json,sys
+n=json.load(open(sys.argv[1])); h=json.load(open("/usr/share/keraos/build.json"))
+sys.exit(not (n["build"]==int(sys.argv[2]) and n["build"]>h["build"] and str(n["version"]).split(".")[0]==str(h["version"]).split(".")[0] and n.get("from",0)<=h["build"]))' "$W/x/build.json" "$B" 2>>$L || stop "This update doesn’t fit your KeraOS, so it wasn’t installed."
 fi
-say "Saving a copy of the system"; HAVE=$(python3 -c 'import json; print(json.load(open("/usr/share/keraos/build.json"))["build"])')
-I=$(/usr/lib/keraos/kera-undo save "Build $HAVE, before an update") || { echo "Couldn’t save a copy of the system, so nothing was changed. Free up some space and try again."; exit 1; }
-back() { say "Going back"; [ -n "$I" ] && /usr/lib/keraos/kera-undo restore "$I" >>$L 2>&1 && { echo "$1 KeraOS went back to how it was. Restart to finish."; exit 1; }; echo "$1 Restart, and report it in Settings > About if something is broken."; exit 1; }
-if [ "${D:-0}" != 0 ]; then
-  say "Installing system parts"
-  apt-get -q -y -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold full-upgrade >>$L 2>&1 || back "The update didn’t work."
-  apt-get clean
-fi
+say "Saving a copy of the system"
+I=$(/usr/lib/keraos/kera-undo save "Build $HAVE, before $([ $KIND = upgrade ] && echo "moving to $NAME" || echo "an update")" 2>>$L) || stop "Couldn’t save a copy of the system, so nothing was changed. Free up some space and try again."
+back() { say "Going back"; rm -f /var/lib/keraos/pending; [ -n "$I" ] && /usr/lib/keraos/kera-undo restore "$I" >>$L 2>&1 && { echo "$1 KeraOS went back to how it was. Restart to finish."; exit 1; }; echo "$1 Restart, and report it in Settings > About if something is broken."; exit 1; }
+# Debian's parts first, so a new KeraOS meets the system it was made for
+say "Installing system parts"
+apt-get -q -y -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade >>$L 2>&1 || back "The update didn’t work."
 if [ -n "$B" ]; then
-  say "Installing KeraOS"
-  [ -s "$W/x/packages" ] && { xargs -r apt-get -q -y install < "$W/x/packages" >>$L 2>&1 || back "The update didn’t work."; }
+  say "Installing ${NAME:-KeraOS}"
+  [ -s "$W/x/packages" ] && { xargs -r apt-get -q -y -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold --no-install-recommends install < "$W/x/packages" >>$L 2>&1 || back "The update didn’t work."; }
   cp -a --remove-destination "$W/x/files/." / >>$L 2>&1 || back "The update didn’t work."
-  [ -s "$W/x/remove" ] && while read -r f; do case $f in /usr/*|/etc/*) rm -rf -- "$f";; esac; done < "$W/x/remove"
+  [ -s "$W/x/remove" ] && while read -r f; do case $f in *..*) ;; /usr/*|/etc/*) rm -rf -- "$f";; esac; done < "$W/x/remove"
   [ -x "$W/x/post" ] && { "$W/x/post" >>$L 2>&1 || back "The update didn’t work."; }
   systemctl daemon-reload; update-desktop-database -q; fc-cache -f
 fi
+apt-get clean
 say "Checking the desktop"
 C=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
-for b in kera-shell kera-app; do runuser -u "$C" -- /usr/bin/$b --check >>$L 2>&1 || back "This Debian update doesn’t work with KeraOS yet."; done
-rm -f /run/keraos/update /run/keraos/update.json; /usr/lib/keraos/kera-check >/dev/null 2>&1
-echo "Everything is up to date. Restart to finish."
+for b in kera-shell kera-app; do runuser -u "$C" -- /usr/bin/$b --check >>$L 2>&1 || back "This update doesn’t work on this PC yet."; done
+[ -z "$B" ] || [ "$(field /usr/share/keraos/build.json build)" = "$B" ] || back "The update didn’t work."
+[ -n "$I" ] && echo "$I 0" > /var/lib/keraos/pending
+sync; rm -f /run/keraos/update /run/keraos/update.json; /usr/lib/keraos/kera-check >/dev/null 2>&1
+[ $KIND = upgrade ] && echo "$NAME is installed. Restart to finish." || echo "Everything is up to date. Restart to finish."
+}
+main "$@"; exit

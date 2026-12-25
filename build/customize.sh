@@ -2,16 +2,20 @@
 # Turns the Debian base into KeraOS.  usage: customize.sh <rootfs> <bin dir> <build number>
 set -e
 cd "$(dirname "$0")/.."; R=$1; B=$2; N=$3
-# CHANNEL=alpha|beta|rc|release sets the label under the name on the boot screen, and About
-CH=${CHANNEL:-alpha}; case $CH in alpha) CHN=" Alpha";; beta) CHN=" Beta";; rc) CHN=" Release Candidate";; *) CH=release; CHN="";; esac
+# CHANNEL=alpha|beta|rc|release and STAGE=1 (for Beta 1) set the label under the name on the boot screen, and About
+CH=${CHANNEL:-beta}; ST=${STAGE-1}; case $CH in alpha) CHN=" Alpha";; beta) CHN=" Beta";; rc) CHN=" Release Candidate";; *) CH=release; CHN=""; ST="";; esac
+[ -n "$ST" ] && CHN="$CHN $ST"
 cp -a rootfs/. "$R/"
 PT="$R/usr/share/plymouth/themes/keraos"; [ -f "$PT/label-$CH.png" ] && mv "$PT/label-$CH.png" "$PT/label.png"; rm -f "$PT"/label-*.png
+install -m755 $B/kera-face "$R/usr/lib/keraos/kera-face"; install -Dm644 -t "$R/usr/share/keraos/face" face/models/*
 chown -R root:root "$R"/etc/{sysctl.d,sudoers.d,polkit-1,pam.d,systemd,xdg,udev,NetworkManager,plymouth,calamares,tmpfiles.d} "$R"/usr/share/{keraos,doc/keraos,konsole,color-schemes,plymouth/themes/keraos,fonts/truetype/keraos,kwin/effects/kera_motion,kxmlgui5/konsole,initramfs-tools} "$R/etc/grub.d" "$R/usr/lib/keraos" "$R/usr/bin/kera-session"
+find "$R/usr/lib/keraos" -name __pycache__ -exec rm -rf {} +
 chown root:root "$R" "$R"/{etc,usr,usr/bin,usr/lib,usr/share,usr/share/applications} "$R"/usr/share/applications/kera-*
 chmod 755 "$R"; chmod 440 "$R/etc/sudoers.d/keraos-live"
 install -m755 $B/kera-shell $B/kera-app $B/kera-scene "$R/usr/bin/"
 install -Dm644 $B/org.keraos.decoration.so "$R/usr/lib/x86_64-linux-gnu/qt6/plugins/org.kde.kdecoration3/org.keraos.decoration.so"
-echo "{\"version\":\"2\",\"build\":$N,\"codename\":\"Horizon\",\"channel\":\"$CH\"}" > "$R/usr/share/keraos/build.json"
+install -Dm644 $B/kera_glass.so "$R/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins/kera_glass.so"; C0="chroot $R"; $C0 readlink -f /usr/lib/x86_64-linux-gnu/libkwin.so.6 > "$R/usr/share/keraos/glass-kwin"
+echo "{\"version\":\"2\",\"build\":$N,\"codename\":\"Horizon\",\"channel\":\"$CH\",\"stage\":\"$ST\"}" > "$R/usr/share/keraos/build.json"
 ln -sfn /usr/sbin/rmt-tar "$R/etc/alternatives/rmt" 2>/dev/null || true
 # identity
 rm -f "$R/etc/os-release"; cat > "$R/usr/lib/os-release" <<O
@@ -52,6 +56,7 @@ $C systemctl set-default graphical.target >/dev/null 2>&1; $C systemctl enable k
 $C systemctl disable cups.service >/dev/null 2>&1; $C systemctl enable cups.socket cups.path avahi-daemon.socket >/dev/null 2>&1
 $C systemctl mask getty@tty1 NetworkManager-wait-online systemd-networkd-wait-online apt-daily.timer apt-daily-upgrade.timer man-db.timer >/dev/null 2>&1
 $C systemctl enable kera-memory.service >/dev/null 2>&1; $C systemctl --global disable filter-chain.service >/dev/null 2>&1 # a second PipeWire that does nothing here
+$C /usr/lib/keraos/after-update kera >/dev/null 2>&1; rm -rf "$R"/var/lib/clamav/*
 $C systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber >/dev/null 2>&1
 $C fc-cache -f; $C update-desktop-database -q; $C update-mime-database /usr/share/mime
 $C sudo -u kera env HOME=/home/kera xdg-user-dirs-update; $C sudo -u kera kbuildsycoca6 >/dev/null 2>&1 || true

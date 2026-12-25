@@ -3,12 +3,14 @@ import QtQuick.Window
 GlassWindow { id: w; property var shell; readonly property bool open: shell.calOpen; property date month: new Date(); property date today: new Date()
     width: Screen.width; height: Screen.height - Theme.barH
     Component.onCompleted: { Surface.layer(w, "kera-calendar", 2, 15, 0, 2); ready = true; if (open) openChanged() }
-    property bool ready: false; function prep() { col.tx = 200; col.scale = 0.8; col.opacity = 0 }
+    property bool ready: false;
+    // Grows out of its button in the taskbar. The glass is there all the way, only what is on it fades.
+    property real g: 1; property real show: 1; function prep() { g = 0.04; show = 0 }
+    ParallelAnimation { id: inn; NumberAnimation { target: w; property: "g"; to: 1; duration: Math.round(500 * Theme.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spatial } SequentialAnimation { PauseAnimation { duration: Math.round(60 * Theme.speed) } NumberAnimation { target: w; property: "show"; to: 1; duration: Math.round(280 * Theme.speed); easing.type: Easing.OutCubic } } }
+    SequentialAnimation { id: out; ParallelAnimation { NumberAnimation { target: w; property: "show"; to: 0; duration: Math.round(120 * Theme.speed) } NumberAnimation { target: w; property: "g"; to: 0.04; duration: Math.round(250 * Theme.speed); easing.type: Easing.InOutCubic } } ScriptAction { script: w.visible = false } }
     onOpenChanged: if (ready) { if (open) { today = new Date(); month = new Date(today.getFullYear(), today.getMonth(), 1); out.stop(); reveal(prep, inn) } else { inn.stop(); conceal(out) } }
-    ParallelAnimation { id: inn; Anim { target: col; property: "tx"; to: 0 } Anim { target: col; property: "scale"; to: 1 } NumberAnimation { target: col; property: "opacity"; to: 1; duration: 160 } }
-    SequentialAnimation { id: out; ParallelAnimation { Anim { target: col; property: "tx"; to: 160; kind: "exit" } NumberAnimation { target: col; property: "opacity"; to: 0; duration: 180 } } ScriptAction { script: w.visible = false } }
     MouseArea { anchors.fill: parent; onClicked: w.shell.closeAll() }
-    Column { id: col; property real tx: 0; width: 380; spacing: 8; x: parent.width - width - 10 + tx; y: parent.height - height - 6; transformOrigin: Item.BottomRight; focus: true; Keys.onEscapePressed: w.shell.closeAll()
+    Column { id: col; transform: Scale { origin.x: (w.shell.calX || w.width - 60) - col.x; origin.y: col.height + 24; xScale: w.g; yScale: w.g } width: 380; spacing: 8; x: parent.width - width - 10; y: parent.height - height - 6; focus: true; Keys.onEscapePressed: w.shell.closeAll()
         Glass { width: 380; radius: 30; height: Math.min(w.height - 400, w.shell.notes.length ? 64 + nl.contentHeight : 92)
             MouseArea { anchors.fill: parent }
             Txt { x: 24; y: 14; height: 36; text: "Notifications"; font.weight: Font.Bold; font.pixelSize: 16 }

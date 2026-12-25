@@ -8,6 +8,8 @@
 #include "shot.h"
 #include "terrain.h"
 #include "sys.h"
+#include "uicache.h"
+#include <QTimer>
 #include <malloc.h>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -107,6 +109,7 @@ void Shell::logout() { QDBusConnection::sessionBus().asyncCall(QDBusMessage::cre
 int main(int c, char **v)
 {
     if (c > 1 && !qstrcmp(v[1], "--check")) return 0; // kera-update: do all the libraries still load?
+    useUiCache();
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     QApplication a(c, v);
     a.setQuitOnLastWindowClosed(false);
@@ -131,6 +134,7 @@ int main(int c, char **v)
     auto *x = e.rootContext();
     x->setContextProperty("Sys", &sys); x->setContextProperty("Apps", &apps); x->setContextProperty("Surface", &shell); x->setContextProperty("Notify", &notify); x->setContextProperty("Media", &media); x->setContextProperty("Tasks", &tasks); x->setContextProperty("Polkit", &polkit); x->setContextProperty("Shot", &shot);
     e.load(QUrl("qrc:/kera/Shell.qml"));
+    QTimer::singleShot(120000, &a, tidyUiCache);
     return e.rootObjects().isEmpty() ? 1 : a.exec();
 }
 void Shell::margins(QQuickWindow *w, int l, int t, int r, int b) { LayerShellQt::Window::get(w)->setMargins(QMargins(l, t, r, b)); }

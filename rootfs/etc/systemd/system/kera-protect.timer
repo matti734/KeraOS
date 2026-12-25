@@ -1,0 +1,8 @@
+[Unit]
+Description=Get the newest virus list every day
+[Timer]
+OnBootSec=6min
+OnUnitActiveSec=1d
+RandomizedDelaySec=15min
+[Install]
+WantedBy=timers.target

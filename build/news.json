@@ -1,15 +1,74 @@
-{"items": [
- ["wb_twilight", "Real sun and moon", "3D wallpapers show the sky where you are, with shadows that move. New: canyon, islands, hills and the Moon."],
- ["storefront", "App pages", "Click an app in the Store for screenshots, what’s new and what it can use."],
- ["sports_esports", "Proton", "Windows games start with Proton by themselves. Switch per app in Settings, Apps."],
- ["usb", "KeraWrite", "Writes ISOs and other images to a USB stick and checks every byte."],
- ["schedule", "New clock", "Wide and Stretched digits, with sliders for thickness, width and height."],
- ["palette", "Three desktop styles", "Original, Islands or Ember. Switch in Settings, Desktop style."],
- ["landscape", "3D wallpapers", "Desert, mountain, volcano and northern lights follow the time of day and fly out when you unlock."],
- ["system_update_alt", "Updates you can undo", "KeraOS saves a copy of the system before each update. Go back in Settings, Updates."],
- ["shield", "Safer .exe files", "Each Windows app runs in its own space and only sees the “Windows Files” folder."],
- ["screenshot_region", "Screenshots", "Press Print Screen and drag over what you want to keep."],
- ["content_paste", "Clipboard history", "Super + V shows what you copied."],
- ["splitscreen", "Window layouts", "Rest the pointer on the green button, or press Super + Z."],
- ["image", "Photos, videos and printing", "A new app for pictures and videos, and printers that set themselves up."],
- ["code", "Open source", "KeraOS is now free software under the GPL-3.0."]]}
+{
+ "items": [
+  [
+   "blur_on",
+   "Glass that moves",
+   "Panels are real frosted glass at every moment, also while they open. Prefer it clearer? Pick Liquid in Settings, Look and wallpaper."
+  ],
+  [
+   "animation",
+   "Smoother motion",
+   "Start, quick settings and the calendar grow out of their buttons, and windows follow you more softly."
+  ],
+  [
+   "pattern",
+   "Unlock with a pattern",
+   "Connect the dots instead of typing. Set it up in Settings, Account."
+  ],
+  [
+   "familiar_face_and_zone",
+   "Unlock with your face",
+   "On PCs with an infrared camera. Your password always works too."
+  ],
+  [
+   "shield",
+   "Protection",
+   "Virus checks for downloads and Windows apps, a quarantine and a firewall. See Settings, Protection."
+  ],
+  [
+   "system_update_alt",
+   "Updates you choose",
+   "Fixes and new versions are separate now. If KeraOS doesn’t start after one, it goes back by itself."
+  ],
+  [
+   "terminal",
+   "A better fastfetch",
+   "Type fastfetch in the Terminal to see your PC at a glance."
+  ],
+  [
+   "wb_twilight",
+   "Real sun and moon",
+   "3D wallpapers show the sky where you are, with shadows that move. New: canyon, islands, hills and the Moon."
+  ],
+  [
+   "storefront",
+   "App pages",
+   "Click an app in the Store for screenshots, what’s new and what it can use."
+  ],
+  [
+   "sports_esports",
+   "Proton",
+   "Windows games start with Proton by themselves. Switch per app in Settings, Apps."
+  ],
+  [
+   "usb",
+   "KeraWrite",
+   "Writes ISOs and other images to a USB stick and checks every byte."
+  ],
+  [
+   "palette",
+   "Three desktop styles",
+   "Original, Islands or Ember. Switch in Settings, Desktop style."
+  ],
+  [
+   "shield",
+   "Safer .exe files",
+   "Each Windows app runs in its own space and only sees the “Windows Files” folder."
+  ],
+  [
+   "splitscreen",
+   "Window layouts",
+   "Rest the pointer on the green button, or press Super + Z."
+  ]
+ ]
+}

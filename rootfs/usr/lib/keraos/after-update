@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Settles the system after new KeraOS files were put in place. Run by kera-update, the installer and the image build.
+# Safe to run any number of times.   after-update [user]
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin; cd /
+U=${1:-$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)}
+case $U in ''|*[!a-z0-9_.-]*) echo "no usable account"; exit 1;; esac
+sed "s/@USER@/$U/g" /usr/share/keraos/polkit.rules > /etc/polkit-1/rules.d/49-keraos.rules && rm -f /etc/polkit-1/rules.d/49-keraos-live.rules
+chown root:root /etc/polkit-1/rules.d/49-keraos.rules; chmod 644 /etc/polkit-1/rules.d/49-keraos.rules
+on() { for u in "$@"; do [ -e "/etc/systemd/system/$u" ] && systemctl enable "$u"; done; }
+# ClamAV's own updater would stay in memory; kera-protect gets the list once a day instead
+systemctl disable --now clamav-freshclam.service clamav-freshclam-once.service clamav-freshclam-once.timer clamav-daemon.service clamav-daemon.socket 2>/dev/null
+systemctl mask clamav-freshclam.service clamav-freshclam-once.service
+on kera-auth.socket kera-verify.service kera-verify-ok.timer kera-firewall.service kera-protect.timer
+[ -e /etc/keraos/installed ] && on kera-check.timer
+[ -e /etc/systemd/user/kera-downloads.path ] && systemctl --global enable kera-downloads.path
+systemctl disable nftables.service 2>/dev/null # its empty rule set would replace ours
+if [ -d /run/systemd/system ]; then # not while an image is being made
+  systemctl daemon-reload
+  for u in kera-auth.socket kera-protect.timer; do systemctl start $u 2>/dev/null; done
+  systemctl restart kera-firewall.service || echo "the firewall didn't start"
+fi
+case $(cat /run/keraos/after-update-initrd 2>/dev/null)$KERA_INITRD in *1*) update-initramfs -u; command -v update-grub >/dev/null && update-grub;; esac
+exit 0

@@ -13,9 +13,11 @@
 #include <QJSValue>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalSocket>
 #include <QPainterPath>
 #include <QPointer>
 #include <QProcess>
+#include <QQuickWindow>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
@@ -51,8 +53,20 @@ Sys::Sys(QObject *p) : QObject(p)
     }
     refreshVolume();
     for (int ms : {500, 1500, 3000, 6000, 12000, 30000}) QTimer::singleShot(ms, this, &Sys::blurChanged);
-    connect(&m_netT, &QTimer::timeout, this, &Sys::refreshNet);
-    m_netT.start(5000);
+    // NetworkManager says when something changed. In between only the signal strength is read, straight from the kernel.
+    m_netSoon.setSingleShot(true);
+    m_netSoon.setInterval(350);
+    connect(&m_netSoon, &QTimer::timeout, this, &Sys::refreshNet);
+    bus.connect("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.DBus.Properties", "PropertiesChanged", this, SLOT(netChangedSoon()));
+    bus.connect("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "StateChanged", this, SLOT(netChangedSoon()));
+    connect(&m_netT, &QTimer::timeout, this, [this] {
+        static int n = 0;
+        if (++n % 15 == 0) return refreshNet(); // in case a message got lost
+        if (m_net.value("type") != "wifi") return;
+        const int s = signal();
+        if (qAbs(s - m_net.value("signal").toInt()) > 4) { m_net["signal"] = s; Q_EMIT netChanged(); }
+    });
+    m_netT.start(6000);
     refreshNet();
 }
 
@@ -154,6 +168,11 @@ void Sys::setMuted(bool m)
     detach({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", m ? "1" : "0"});
     Q_EMIT volumeChanged();
 }
+int Sys::signal() const // strength of the active link, 0 to 100
+{
+    const auto w = read("/proc/net/wireless").split('\n');
+    return w.size() > 2 ? qBound(0, qRound(w[2].simplified().split(' ').value(2).remove('.').toDouble() * 100 / 70), 100) : 0;
+}
 void Sys::refreshNet()
 {
     auto *p = new QProcess(this);
@@ -170,10 +189,7 @@ void Sys::refreshNet()
             if (up && f[0] == "ethernet") { n["type"] = "ethernet"; n["name"] = f.mid(2).join(':'); }
             if (up && f[0] == "wifi" && n["type"] != "ethernet") { n["type"] = "wifi"; n["name"] = f.mid(2).join(':'); }
         }
-        if (n["type"] == "wifi") { // signal strength of the active link
-            const auto w = read("/proc/net/wireless").split('\n');
-            if (w.size() > 2) n["signal"] = qBound(0, qRound(w[2].simplified().split(' ').value(2).remove('.').toDouble() * 100 / 70), 100);
-        }
+        if (n["type"] == "wifi") n["signal"] = signal();
         if (n != m_net) { m_net = n; Q_EMIT netChanged(); }
     });
     p->start("nmcli", {"-t", "-e", "no", "-f", "TYPE,STATE,CONNECTION", "device"});
@@ -259,7 +275,18 @@ void Sys::blur(QWindow *w, const QVariantList &rects)
         }
         reg += QRect(qCeil(x), qRound(y) + edge, qFloor(x + w2) - qCeil(x), qMax(0, qRound(h) - 2 * edge));
     }
-    KWindowEffects::enableBlurBehind(w, !reg.isEmpty(), reg);
+    // The compositor applies the blur with the window's next frame. Sending it while that frame is handed over, and not
+    // earlier, keeps the frost and the panel together in every step of an animation.
+    auto *q = qobject_cast<QQuickWindow *>(w);
+    if (!q || reg.isEmpty() || !m_blurred.contains(w)) { // on, off, or an ordinary window: at once
+        m_blur.remove(w);
+        if (reg.isEmpty()) m_blurred.remove(w); else m_blurred.insert(w);
+        KWindowEffects::enableBlurBehind(w, !reg.isEmpty(), reg);
+    } else m_blur.insert(w, reg);
+    if (!q || m_known.contains(w)) return;
+    m_known.insert(w);
+    connect(q, &QQuickWindow::beforeSynchronizing, this, [this, w] { if (const auto i = m_blur.find(w); i != m_blur.end()) { KWindowEffects::enableBlurBehind(w, true, *i); m_blur.erase(i); } }, Qt::DirectConnection);
+    connect(q, &QObject::destroyed, this, [this, w] { m_known.remove(w); m_blur.remove(w); m_blurred.remove(w); });
 }
 
 static int conv(int n, const pam_message **msg, pam_response **resp, void *data)
@@ -287,6 +314,25 @@ void Sys::checkPassword(const QString &pw, const QJSValue &cb)
     connect(t, &QThread::finished, this, [t, ok, cb, eng] { t->deleteLater(); if (eng) cb.call({*ok}); });
     t->start();
 }
+
+int Sys::auth(const QVariantMap &q, const QJSValue &cb)
+{
+    static int last = 0;
+    const int id = ++last;
+    auto *s = new QLocalSocket(this);
+    m_auth.insert(id, s);
+    QPointer<QJSEngine> eng = qjsEngine(this);
+    auto done = std::make_shared<bool>(false);
+    auto tell = [cb, eng, done](const QVariantMap &m) { if (*done) return; if (m.contains("ok")) *done = true; if (eng) cb.call({eng->toScriptValue(m)}); };
+    connect(s, &QLocalSocket::connected, this, [s, q] { s->write(QJsonDocument(QJsonObject::fromVariantMap(q)).toJson(QJsonDocument::Compact) + '\n'); });
+    connect(s, &QLocalSocket::readyRead, this, [s, tell] { while (s->canReadLine()) tell(QJsonDocument::fromJson(s->readLine()).object().toVariantMap()); });
+    auto end = [this, id, s, tell] { if (!m_auth.remove(id)) return; tell({{"ok", false}, {"why", "service"}}); s->deleteLater(); };
+    connect(s, &QLocalSocket::disconnected, this, end);
+    connect(s, &QLocalSocket::errorOccurred, this, [end](QLocalSocket::LocalSocketError e) { if (e != QLocalSocket::PeerClosedError) end(); });
+    s->connectToServer("/run/keraos/auth.sock");
+    return id;
+}
+void Sys::authStop(int id) { if (auto *s = m_auth.take(id)) { s->disconnect(this); s->abort(); s->deleteLater(); } }
 
 static QVariant kwinProp(const QString &path, const QString &prop)
 {

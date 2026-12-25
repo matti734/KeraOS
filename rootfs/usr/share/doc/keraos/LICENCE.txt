@@ -22,13 +22,15 @@ OTHER SOFTWARE IN KERAOS
 
 KeraOS includes many programs and libraries by other people, among them the Linux
 kernel, Debian packages, KDE's KWin and Frameworks, Qt, Wine,
-Proton (GE-Proton), Mesa and Firefox. Each one
+Proton (GE-Proton), Mesa, ClamAV and Firefox. Each one
 keeps its own licence. The licence of every package is in
 /usr/share/doc/<package>/copyright, and the common licence texts are in
 /usr/share/common-licenses. The window animation effect in
 /usr/share/kwin/effects/kera_motion is under the GPL, version 2 or later. Proton is in
 /usr/lib/proton, with its own licence files. The clock digits are made from Google Sans
-Flex, under the SIL Open Font License. The font and
+Flex, under the SIL Open Font License. Face unlock uses dlib, under the Boost Software
+License, and two of its trained models, which are in the public domain (CC0). The virus
+list comes from the ClamAV project when the PC is online. The font, dlib and
 symbol licences are in /usr/share/doc/keraos.
 
 SOURCES.txt, next to this file, lists the exact source package and version of all the

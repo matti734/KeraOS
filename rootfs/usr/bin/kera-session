@@ -5,7 +5,7 @@ export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=kde QT_AUTO_SCREEN_SCA
 export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=5000
 CT=$(sed -n 's/^cursorTheme=//p' "$HOME/.config/kcminputrc" 2>/dev/null | head -1); CS=$(sed -n 's/^cursorSize=//p' "$HOME/.config/kcminputrc" 2>/dev/null | head -1)
 if [ -z "$CT" ]; then CT=KeraCursor CS=32; mkdir -p "$HOME/.config"; printf '[Mouse]\ncursorTheme=KeraCursor\ncursorSize=32\n' >> "$HOME/.config/kcminputrc"; fi
-export XCURSOR_THEME="$CT" XCURSOR_SIZE="${CS:-32}" QML_DISK_CACHE_PATH="$HOME/.cache/kera-qml"
+export XCURSOR_THEME="$CT" XCURSOR_SIZE="${CS:-32}"
 export MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
 # keep the file-dialog and screen-sharing service asleep until an app needs it
 export QT_NO_XDG_DESKTOP_PORTAL=1
@@ -15,6 +15,13 @@ case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null) in 11|30|31|32) T=1;; *) 
 grep -qs 'ID_INPUT_TOUCHSCREEN=1' /run/udev/data/* || T=
 if [ "$OSK" = on ] || { [ "$OSK" != off ] && [ -n "$T" ]; }; then kwriteconfig6 --file kwinrc --group Wayland --key InputMethod /usr/share/applications/org.kde.plasma.keyboard.desktop
 else kwriteconfig6 --file kwinrc --group Wayland --key InputMethod ""; fi
+# The glass effect is made for one exact KWin. It's turned on in /etc/xdg/kwinrc, so it goes back with the system when an update is undone.
+# If an update brought another KWin, its own blur takes over until KeraOS is updated too.
+K="kwriteconfig6 --file kwinrc --group Plugins --key"
+if [ "$(readlink -f /usr/lib/x86_64-linux-gnu/libkwin.so.6)" = "$(cat /usr/share/keraos/glass-kwin 2>/dev/null)" ]; then
+  # not kwriteconfig6 --delete: that leaves a mark which hides the setting in /etc/xdg too
+  if grep -qs "^kera_glassEnabled" "$HOME/.config/kwinrc"; then sed -i '/^kera_glassEnabled/d; /^blurEnabled/d' "$HOME/.config/kwinrc"; fi
+else grep -qs "^kera_glassEnabled=false" "$HOME/.config/kwinrc" || { $K kera_glassEnabled false; $K blurEnabled true; }; fi
 # apps from the Store
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 [ -f "$HOME/.config/kdeglobals" ] || /usr/lib/keraos/apply-theme dark

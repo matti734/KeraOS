@@ -1,0 +1,11 @@
+// Made by KeraOS for the person who uses this PC. kera-update writes it again after an update.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "@USER@" && subject.local && subject.active &&
+        /^org\.freedesktop\.(NetworkManager|timedate1|udisks2|login1|UPower|locale1|bluez)/.test(action.id)) return polkit.Result.YES;
+});
+// Updates are signed, only the system's own copies can be restored, and a new virus list or a stricter firewall harms
+// nobody, so these don't ask for a password. Opening the firewall does.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" && subject.user == "@USER@" && subject.local && subject.active &&
+        /^\/usr\/lib\/keraos\/(kera-check|kera-update|kera-update upgrade|kera-undo list|kera-undo restore [0-9]{8}-[0-9]{6}|kera-protect update|kera-protect firewall on|kera-protect firewall close [0-9]{1,5}\/(tcp|udp))$/.test(action.lookup("command_line"))) return polkit.Result.YES;
+});

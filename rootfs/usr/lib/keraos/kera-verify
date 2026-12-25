@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# After an update: did the desktop come up? If it doesn't in three starts, KeraOS goes back to the copy saved before it.
+#   kera-verify start   early in every start      kera-verify ok   a minute later
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin; P=/var/lib/keraos/pending; [ -s $P ] || exit 0
+read -r I N < $P; case $I in ""|*[!0-9-]*) rm -f $P; exit 0;; esac
+case $1 in
+start)
+  N=$((${N:-0} + 1)); echo "$I $N" > $P; sync
+  [ "$N" -ge 4 ] || exit 0
+  rm -f $P; echo "the desktop didn't start three times, going back to $I"
+  /usr/lib/keraos/kera-undo restore "$I" && { sync; systemctl reboot; }; exit 0;;
+ok)
+  for p in $(pgrep -x kera-shell); do [ "$(ps -o etimes= -p "$p" | tr -d ' ')" -ge 30 ] && { rm -f $P; systemctl stop kera-verify-ok.timer; exit 0; }; done; exit 0;;
+esac

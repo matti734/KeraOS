@@ -16,4 +16,6 @@ Column { id: p; width: parent ? parent.width : 0; spacing: 14
     Field { id: p1; width: parent.width; icon: "key"; echoMode: TextInput.Password; placeholderText: "New password" }
     Field { id: p2; width: parent.width; icon: "key"; echoMode: TextInput.Password; placeholderText: "Repeat new password"; onAccepted: p.change() }
     Btn { text: "Change password"; busy: p.busy; enabled: !p.busy && p1.text.length > 0; onClicked: p.change() }
-    Txt { visible: p.msg; width: parent.width; wrapMode: Text.Wrap; text: p.msg; color: Theme.dim } }
+    Txt { visible: p.msg; width: parent.width; wrapMode: Text.Wrap; text: p.msg; color: Theme.dim }
+    Loader { width: parent.width; active: Sys.installed || !!Sys.prefs.hasPassword; visible: active; sourceComponent: UnlockWays { } }
+    Txt { visible: !Sys.installed && !Sys.prefs.hasPassword; x: 8; width: parent.width - 16; wrapMode: Text.Wrap; color: Theme.dim; font.pixelSize: 13; text: "Set a password first. Then you can add a pattern, or your face if this PC has an infrared camera." } }

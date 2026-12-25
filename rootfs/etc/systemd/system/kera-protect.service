@@ -1,0 +1,12 @@
+[Unit]
+Description=Get the newest virus list
+ConditionPathExists=/etc/keraos/installed
+After=network-online.target
+[Service]
+Type=oneshot
+# not on a connection where every megabyte costs money
+ExecCondition=/bin/sh -c '! nmcli -g GENERAL.METERED device show 2>/dev/null | grep -q "^yes"'
+ExecStart=/usr/lib/keraos/kera-protect update
+SuccessExitStatus=1
+Nice=15
+IOSchedulingClass=idle

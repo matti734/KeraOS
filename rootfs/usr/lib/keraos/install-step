@@ -15,9 +15,8 @@ post() {
     H=$(getent passwd "$U" | cut -d: -f6)
     mkdir -p /etc/systemd/system/keraos-session.service.d /etc/keraos
     printf '[Service]\nUser=%s\nWorkingDirectory=%s\n' "$U" "$H" > /etc/systemd/system/keraos-session.service.d/user.conf
-    sed -i "s/subject.user == \"kera\"/subject.user == \"$U\"/; s/^\/\/ Live session: the/\/\/ The/" /etc/polkit-1/rules.d/49-keraos-live.rules
-    mv /etc/polkit-1/rules.d/49-keraos-live.rules /etc/polkit-1/rules.d/49-keraos.rules
     printf 'installed %s\n' "$(date -u +%F)" > /etc/keraos/installed
+    /usr/lib/keraos/after-update "$U"
 
     XKBLAYOUT=us; XKBVARIANT=
     [ -r /etc/default/keyboard ] && . /etc/default/keyboard

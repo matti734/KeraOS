@@ -1,0 +1,386 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-only
+"""Protection: virus checks with ClamAV, a quarantine, and the firewall. Nothing stays in memory between checks.
+
+  kera-protect status                      what is on, as JSON
+  kera-protect scan [quick|home|PATH...]   checks files and prints one line of JSON per step; ends when its input closes
+  kera-protect downloads                   checks what is new in Downloads (started when that folder changes)
+  kera-protect exe FILE                    before a Windows app opens: 0 clean or unknown, 1 a threat, now in quarantine
+  kera-protect restore ID | delete ID      quarantine
+  kera-protect update                      (root) gets the newest virus list
+  kera-protect firewall on|off|load|allow PORT[/udp]|close PORT[/udp]   (root)
+"""
+import fcntl, hashlib, json, os, re, select, shutil, stat, subprocess, sys, time
+
+DB = "/var/lib/clamav"
+STATE = "/var/lib/keraos/protection.json"
+FW = "/etc/keraos/firewall.json"
+os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+os.environ["LC_ALL"] = "C.UTF-8"
+HOME = os.path.expanduser("~")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share", "keraos")
+QUAR = DATA + "/quarantine"
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or HOME + "/.cache", "keraos-protect.json")
+BIG = 300 * 2**20  # bigger files are left out, and counted as such
+PARTIAL = (".part", ".crdownload", ".download", ".tmp", ".aria2", ".opdownload")
+
+
+def load(p, d):
+    try:
+        with open(p) as f:
+            v = json.load(f)
+        return v if type(v) is type(d) else d
+    except (OSError, ValueError):
+        return d
+
+
+def store(p, v, mode=0o600):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    fd = os.open(p + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        json.dump(v, f)
+    os.chmod(p + ".new", mode)
+    os.replace(p + ".new", p)
+
+
+def say(**k):
+    print(json.dumps(k, ensure_ascii=False), flush=True)
+
+
+def lists():
+    return [f for f in ("main", "daily", "bytecode", "kera") for e in (".cvd", ".cld", ".ndb", ".hdb") if os.path.exists("%s/%s%s" % (DB, f, e))]
+
+
+def list_time():
+    t = [os.path.getmtime("%s/daily%s" % (DB, e)) for e in (".cvd", ".cld") if os.path.exists("%s/daily%s" % (DB, e))]
+    return int(max(t)) if t else 0
+
+
+def memory():
+    with open("/proc/meminfo") as f:
+        return int(f.readline().split()[1]) // 1024
+
+
+def prefs():
+    return load(HOME + "/.config/keraos/prefs.json", {})
+
+
+def status():
+    s = load(STATE, {})
+    fw = load(FW, {})
+    return {"engine": os.path.exists("/usr/bin/clamscan"), "lists": bool(lists()), "date": list_time(), "checked": s.get("checked", 0), "problem": s.get("problem", ""),
+            "busy": os.path.exists("/run/keraos/protect-update"), "firewall": fw.get("on", True) and os.path.exists("/usr/sbin/nft"), "ports": fw.get("ports", []), "light": memory() < 5600, "auto": memory() > 2400,
+            "quarantine": sorted(load(QUAR + "/index.json", []), key=lambda q: -q["time"])}
+
+
+# ---- checking files
+def files_in(paths):
+    seen = set()
+    for p in paths:
+        p = os.path.abspath(p)
+        if os.path.isfile(p) and not os.path.islink(p):
+            yield p
+            continue
+        for d, sub, names in os.walk(p):
+            sub[:] = [s for s in sub if os.path.join(d, s) not in (QUAR, "/proc", "/sys", "/dev", "/run") and not (s == "pfx" and "proton" in d)]
+            i = os.stat(d)
+            if (i.st_dev, i.st_ino) in seen:
+                sub[:] = []
+                continue
+            seen.add((i.st_dev, i.st_ino))
+            for n in names:
+                f = os.path.join(d, n)
+                try:
+                    m = os.lstat(f)
+                except OSError:
+                    continue
+                if stat.S_ISREG(m.st_mode) and m.st_size:
+                    yield f
+
+
+def scan(paths, tell=None, cancel=None):
+    """Runs clamscan once over all files. Returns (threats, checked, left out, error)."""
+    todo, big = [], 0
+    for f in files_in(paths):
+        try:
+            if os.path.getsize(f) > BIG:
+                big += 1
+            elif "\n" not in f and os.access(f, os.R_OK):
+                todo.append(f)
+        except OSError:
+            pass
+    if not todo:
+        return [], 0, big, ""
+    if not lists():
+        return [], 0, big, "lists"
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", prefix="kera-scan") as t:
+        t.write("\n".join(todo) + "\n")
+        t.flush()
+        # With little memory only the list of recent threats is used. It needs a third less.
+        db = DB
+        if memory() < 5600:
+            db = next(("%s/daily%s" % (DB, e) for e in (".cld", ".cvd") if os.path.exists("%s/daily%s" % (DB, e))), DB)
+        cmd = ["nice", "-n", "15", "ionice", "-c3", "clamscan", "--stdout", "--no-summary", "--database=" + db, "--file-list=" + t.name, "--max-filesize=300M", "--max-scansize=600M", "--max-scantime=60000",
+               "--alert-broken=no", "--follow-file-symlinks=0"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="surrogateescape", bufsize=1)
+        n, bad, last = 0, [], 0
+        os.set_blocking(p.stderr.fileno(), False)
+        while True:
+            r = select.select([p.stdout] + ([cancel] if cancel else []), [], [], 0.5)[0]
+            if cancel in r and not os.read(cancel.fileno(), 1):
+                p.kill()
+                p.wait()
+                return bad, n, big, "stopped"
+            if p.stdout not in r:
+                if p.poll() is not None:
+                    break
+                continue
+            l = p.stdout.readline()
+            if not l:
+                break
+            m = re.match(r"(.*): (.*?)( FOUND)?$", l.rstrip("\n"))
+            if not m or not os.path.isabs(m.group(1)):
+                continue
+            n += 1
+            if m.group(3):
+                bad.append({"path": m.group(1), "name": m.group(2)})
+                tell and tell(threat=bad[-1])
+            if tell and time.time() - last > 0.15:
+                last = time.time()
+                tell(n=n, of=len(todo), file=os.path.basename(m.group(1)).encode("utf-8", "replace").decode())
+        c = p.wait()
+        return bad, n, big, "" if c in (0, 1) or n else "engine"
+
+
+def quarantine(threats):
+    """Moves threats where nothing can open them by accident."""
+    os.makedirs(QUAR, mode=0o700, exist_ok=True)
+    idx, out = load(QUAR + "/index.json", []), []
+    for t in threats:
+        try:
+            m = os.lstat(t["path"])
+            if not stat.S_ISREG(m.st_mode):
+                continue
+            i = hashlib.sha256((t["path"] + str(time.time_ns())).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+            shutil.move(t["path"], QUAR + "/" + i)
+            os.chmod(QUAR + "/" + i, 0)
+            q = {"id": i, "path": t["path"].encode("utf-8", "replace").decode(), "name": t["name"], "time": int(time.time()), "mode": stat.S_IMODE(m.st_mode) & 0o777, "size": m.st_size}
+            idx.append(q)
+            out.append(q)
+        except OSError as e:
+            out.append({"path": t["path"], "name": t["name"], "error": e.strerror})
+    store(QUAR + "/index.json", idx)
+    return out
+
+
+def release(i, keep):
+    idx = load(QUAR + "/index.json", [])
+    q = next((x for x in idx if x["id"] == i), None)
+    if not q or not re.fullmatch(r"[0-9a-f]{16}", i):
+        return 1
+    f = QUAR + "/" + i
+    if keep:
+        to, (b, e), k = q["path"], os.path.splitext(q["path"]), 1
+        while os.path.lexists(to):
+            to = "%s (%d)%s" % (b, k, e)
+            k += 1
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        os.chmod(f, q.get("mode", 0o600) & ~0o111)
+        shutil.move(f, to)
+        remember(to, True)  # the person decided: don't take it away again
+        print(to)
+    else:
+        os.chmod(f, 0o600)
+        os.remove(f)
+    store(QUAR + "/index.json", [x for x in idx if x["id"] != i])
+    return 0
+
+
+# ---- remembered results, so the same file isn't checked twice
+def key(f):
+    s = os.stat(f)
+    return "%d:%d:%d:%d" % (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns)
+
+
+def remember(f, trusted=False):
+    c = load(CACHE, {})
+    try:
+        c[key(f)] = [list_time(), int(time.time()), trusted]
+    except OSError:
+        return
+    if len(c) > 800:
+        c = dict(sorted(c.items(), key=lambda x: x[1][1])[-500:])
+    store(CACHE, c)
+
+
+def known(f):
+    try:
+        v = load(CACHE, {}).get(key(f))
+    except OSError:
+        return False
+    return bool(v) and (v[2] or v[0] >= list_time() - 7 * 86400)
+
+
+def notify(title, body):
+    subprocess.run(["/usr/lib/keraos/notify", "KeraOS", "kera-settings", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def told(out):
+    ok = [q for q in out if "id" in q]
+    if len(ok) == 1:
+        notify("KeraOS stopped a threat", "“%s” (%s) is in quarantine. See Settings, Protection." % (os.path.basename(ok[0]["path"]), ok[0]["name"]))
+    elif ok:
+        notify("KeraOS stopped %d threats" % len(ok), "They are in quarantine. See Settings, Protection.")
+    for q in out:
+        if "error" in q:
+            notify("A dangerous file is still there", "KeraOS couldn’t move “%s” (%s). Delete it yourself." % (os.path.basename(q["path"]), q["name"]))
+
+
+def downloads():
+    if not lists() or not prefs().get("scanDownloads", memory() > 2400):
+        return 0
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kera-protect.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    d = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip() or HOME + "/Downloads"
+    if not os.path.isdir(d) or os.path.samefile(d, HOME):
+        return 0
+    for _ in range(40):  # until nothing new shows up any more
+        new = [f for f in files_in([d]) if time.time() - os.stat(f).st_ctime < 86400 and not known(f)]
+        if not new:
+            return 0
+        busy = [f for f in new if f.endswith(PARTIAL) or os.path.exists(f + ".part") or time.time() - os.stat(f).st_mtime < 3 or os.path.getsize(f) == 0]
+        ready = [f for f in new if f not in busy]
+        if ready:
+            bad, _, _, err = scan(ready)
+            if err:
+                return 1
+            told(quarantine(bad))
+            for f in ready:
+                if os.path.exists(f):
+                    remember(f)
+        elif all(f.endswith(PARTIAL) or os.path.exists(f + ".part") for f in busy):
+            return 0  # still downloading; the folder changes again when it's done
+        time.sleep(3)
+    return 0
+
+
+def exe(f):
+    if not lists() or not prefs().get("scanExe", memory() > 2400) or known(f):
+        return 0
+    notify("Checking “%s”" % os.path.basename(f), "It opens in a moment if it’s clean.")
+    bad, _, _, err = scan([f])
+    if bad:
+        told(quarantine(bad))
+        return 1
+    if not err:
+        remember(f)
+    return 0
+
+
+# ---- as root
+def update():
+    os.makedirs("/run/keraos", exist_ok=True)
+    lock = open("/run/keraos/protect.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    if not os.path.exists("/usr/bin/freshclam"):
+        return 1
+    s = load(STATE, {})
+    try:
+        open("/run/keraos/protect-update", "w").close()
+        subprocess.run(["install", "-d", "-o", "clamav", "-g", "clamav", DB])
+        r = subprocess.run(["freshclam", "--config-file=/usr/share/keraos/freshclam.conf", "--quiet", "--stdout"], capture_output=True, text=True, timeout=3600)
+        ok = r.returncode == 0 and list_time() > 0
+        s["problem"] = "" if ok else (r.stdout + r.stderr).strip()[-300:] or "no connection"
+        if ok:
+            s["checked"] = int(time.time())
+    except subprocess.TimeoutExpired:
+        ok, s["problem"] = False, "too slow"
+    finally:
+        os.path.exists("/run/keraos/protect-update") and os.remove("/run/keraos/protect-update")
+    s["ready"] = bool(lists()) and load(FW, {}).get("on", True)
+    store(STATE, s, 0o644)
+    return 0 if ok else 1
+
+
+RULES = """#!/usr/sbin/nft -f
+# Made by KeraOS from /etc/keraos/firewall.json. Answers to what this PC asked for come in, everything else doesn't.
+table inet keraos
+delete table inet keraos
+table inet keraos {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+    meta l4proto { icmp, ipv6-icmp } limit rate 50/second accept
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+    udp dport 5353 accept comment "finding printers and other devices nearby"
+%s  }
+}
+"""
+
+
+def firewall(a):
+    c = load(FW, {"on": True, "ports": []})
+    if a and a[0] in ("on", "off"):
+        c["on"] = a[0] == "on"
+    elif len(a) == 2 and a[0] in ("allow", "close"):
+        m = re.fullmatch(r"(\d{1,5})(?:/(tcp|udp))?", a[1])
+        if not m or not 0 < int(m.group(1)) < 65536:
+            return 2
+        for p in [m.group(2)] if m.group(2) else ["tcp", "udp"]:
+            r = "%d/%s" % (int(m.group(1)), p)
+            c["ports"] = [x for x in c.get("ports", []) if x != r] + ([r] if a[0] == "allow" else [])
+    elif a != ["load"]:
+        return 2
+    if a != ["load"]:
+        store(FW, c, 0o644)
+        s = load(STATE, {})
+        s["ready"] = bool(lists()) and c["on"]
+        store(STATE, s, 0o644)
+    if not c.get("on", True):
+        return subprocess.run(["nft", "table inet keraos; delete table inet keraos"]).returncode
+    ports = [re.fullmatch(r"(\d+)/(tcp|udp)", str(p)) for p in c.get("ports", [])]
+    return subprocess.run(["nft", "-f", "-"], input=RULES % "".join("    %s dport %s accept\n" % (m.group(2), m.group(1)) for m in ports if m), text=True).returncode
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["status"]:
+        print(json.dumps(status()))
+        return 0
+    if a[:1] == ["update"] or a[:1] == ["firewall"]:
+        if os.getuid():
+            return 1
+        return update() if a[0] == "update" else firewall(a[1:])
+    if os.getuid() == 0 or not a:
+        return 2
+    if a[0] == "scan":
+        w = a[1:] or ["quick"]
+        if w == ["quick"]:
+            d = [subprocess.run(["xdg-user-dir", x], capture_output=True, text=True).stdout.strip() for x in ("DOWNLOAD", "DESKTOP")]
+            w = [p for p in dict.fromkeys(d) if p and p != HOME] + [DATA + "/windows", HOME + "/.config/autostart", HOME + "/.local/bin", "/tmp"]
+        elif w == ["home"]:
+            w = [HOME] + [p for p in ("/media/" + os.environ.get("USER", ""), "/run/media/" + os.environ.get("USER", "")) if os.path.isdir(p)]
+        say(state="start")
+        bad, n, big, err = scan([p for p in w if os.path.exists(p)], say, sys.stdin)
+        say(done=True, checked=n, left=big, error=err, threats=quarantine(bad))
+        return 0
+    if a[0] == "downloads":
+        return downloads()
+    if a[0] == "exe" and len(a) == 2:
+        return exe(os.path.realpath(a[1]))
+    if a[0] in ("restore", "delete") and len(a) == 2:
+        return release(a[1], a[0] == "restore")
+    return 2
+
+
+sys.exit(main())

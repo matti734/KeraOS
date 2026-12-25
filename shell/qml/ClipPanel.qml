@@ -6,14 +6,16 @@ GlassWindow { id: w; property var shell; readonly property bool open: shell.clip
     width: 420; height: 560
     Component.onCompleted: { Surface.layer(w, "kera-clip", 3, 2 | (Theme.ember ? 0 : 8), 0, 1); Surface.margins(w, 0, 0, 0, 0); ready = true; if (open) openChanged() }
     property bool ready: false
-    onOpenChanged: if (ready) { if (open) { load(); out.stop(); reveal(() => { card.ty = 220; card.opacity = 0 }, inn); keys.forceActiveFocus() } else { inn.stop(); conceal(out) } }
+    onOpenChanged: if (ready) { if (open) { load(); out.stop(); reveal(() => { w.g = 0.05; w.show = 0 }, inn); keys.forceActiveFocus() } else { inn.stop(); conceal(out) } }
     function load() { cur = 0; Sys.run(["/usr/lib/keraos/clip", "list"], o => items = o.split("\n").filter(x => x).map(l => { const i = l.indexOf("\t"), t = l.slice(i + 1), m = t.match(/^\[\[ ?binary data (.*?) ?\]\]$/); return { id: l.slice(0, i), text: m ? "Picture" : t.trim(), pic: !!m, sub: m ? m[1] : "" } })) }
     function use(i) { const it = items[i]; if (!it) return; Sys.run(["/usr/lib/keraos/clip", "use", it.id], () => {}); w.shell.closeAll() }
-    ParallelAnimation { id: inn; Anim { target: card; property: "ty"; to: 0 } NumberAnimation { target: card; property: "opacity"; to: 1; duration: 160 } }
-    SequentialAnimation { id: out; ParallelAnimation { Anim { target: card; property: "ty"; to: 160; kind: "exit" } NumberAnimation { target: card; property: "opacity"; to: 0; duration: 160 } } ScriptAction { script: w.visible = false } }
+    // Grows out of the bottom corner. The glass is there all the way, only what is on it fades.
+    property real g: 1; property real show: 1
+    ParallelAnimation { id: inn; NumberAnimation { target: w; property: "g"; to: 1; duration: Math.round(500 * Theme.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spatial } SequentialAnimation { PauseAnimation { duration: Math.round(60 * Theme.speed) } NumberAnimation { target: w; property: "show"; to: 1; duration: Math.round(280 * Theme.speed); easing.type: Easing.OutCubic } } }
+    SequentialAnimation { id: out; ParallelAnimation { NumberAnimation { target: w; property: "show"; to: 0; duration: Math.round(120 * Theme.speed) } NumberAnimation { target: w; property: "g"; to: 0.04; duration: Math.round(250 * Theme.speed); easing.type: Easing.InOutCubic } } ScriptAction { script: w.visible = false } }
     onActiveChanged: if (!active && open && !inn.running) w.shell.closeAll()
-    Glass { id: card; property real ty: 0; x: 10; width: 400; height: 540; y: parent.height - height - 6 + ty; radius: 34
-        Item { id: keys; focus: true; anchors.fill: parent
+    Glass { id: card; scale: w.g; transformOrigin: Theme.ember ? Item.Bottom : Item.BottomRight; x: 10; width: 400; height: 540; y: parent.height - height - 6; radius: 34
+        Item { id: keys; opacity: w.show; focus: true; anchors.fill: parent
             Keys.onEscapePressed: w.shell.closeAll(); Keys.onDownPressed: w.cur = Math.min(w.items.length - 1, w.cur + 1); Keys.onUpPressed: w.cur = Math.max(0, w.cur - 1); Keys.onReturnPressed: w.use(w.cur)
             Txt { x: 24; y: 18; height: 36; text: "Clipboard"; font.pixelSize: 18; font.weight: Font.Bold }
             Btn { visible: w.items.length > 0; anchors.right: parent.right; anchors.rightMargin: 18; y: 18; height: 36; kind: "tonal"; text: "Clear all"; onClicked: Sys.run(["/usr/lib/keraos/clip", "wipe"], () => w.items = []) }
