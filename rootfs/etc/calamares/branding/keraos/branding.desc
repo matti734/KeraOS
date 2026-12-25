@@ -1,0 +1,28 @@
+---
+componentName: keraos
+welcomeStyleCalamares: false
+welcomeExpandingLogo: false
+windowExpanding: fullscreen
+windowSize: 960px,620px
+windowPlacement: center
+sidebar: qml
+navigation: qml
+strings:
+    productName: KeraOS 2 "Horizon"
+    shortProductName: KeraOS
+    version: "2"
+    shortVersion: "2"
+    versionedName: KeraOS 2 "Horizon"
+    shortVersionedName: KeraOS 2
+    bootloaderEntryName: KeraOS
+    productUrl: ""
+images:
+    productLogo: "logo.svg"
+    productIcon: "logo.svg"
+style:
+    SidebarBackground: "@BG@"
+    SidebarText: "@DIM@"
+    SidebarTextCurrent: "@IPC@"
+    SidebarBackgroundCurrent: "@PC@"
+slideshow: "show.qml"
+slideshowAPI: 2

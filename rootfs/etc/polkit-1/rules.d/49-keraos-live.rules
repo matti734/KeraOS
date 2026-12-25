@@ -1,0 +1,10 @@
+// Live session: the person at the PC manages networks, time, disks and power without a password.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "kera" && subject.local && subject.active &&
+        /^org\.freedesktop\.(NetworkManager|timedate1|udisks2|login1|UPower|locale1|bluez)/.test(action.id)) return polkit.Result.YES;
+});
+// Updates are signed and only the system's own copies can be restored, so these don't ask for a password either.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" && subject.user == "kera" && subject.local && subject.active &&
+        /^\/usr\/lib\/keraos\/(kera-check|kera-update|kera-undo list|kera-undo restore [0-9]{8}-[0-9]{6})$/.test(action.lookup("command_line"))) return polkit.Result.YES;
+});

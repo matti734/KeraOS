@@ -1,0 +1,43 @@
+#!/bin/sh
+# KeraOS system summary.
+o=$(printf '\033[38;5;208m'); l=$(printf '\033[38;5;223m'); b=$(printf '\033[1m'); n=$(printf '\033[0m')
+json=/usr/share/keraos/build.json
+build=$(sed -n 's/.*"build":\([0-9]*\).*/\1/p' "$json" 2>/dev/null)
+case $(sed -n 's/.*"channel":"\([a-z]*\)".*/\1/p' "$json" 2>/dev/null) in alpha) ch=" Alpha";; beta) ch=" Beta";; rc) ch=" RC";; *) ch="";; esac
+host=$(cat /etc/hostname 2>/dev/null)
+model="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+cpu=$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1)
+gpu=$(lspci 2>/dev/null | grep -Ei 'vga|3d|display' | head -1 | cut -d: -f3- | sed 's/^ //; s/ (rev.*//')
+mem=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf "%.1f / %.1f GB",(t-a)/1048576,t/1048576}' /proc/meminfo)
+up=$(awk '{printf "%dh %dm",$1/3600,($1%3600)/60}' /proc/uptime)
+disk=$(df -h / 2>/dev/null | awk 'NR==2{print $3" / "$2}')
+row() { printf '  %s%s%-8s%s %s\n' "$b" "$o" "$1" "$n" "$2"; }
+info() {
+  printf '  %s%s%s%s@%s%s%s%s\n' "$b" "$o" "$(id -un)" "$n" "$b" "$o" "$host" "$n"
+  echo '  --------------------'
+  row OS "KeraOS 2 Horizon$ch"
+  row Build "${build:-?}"
+  row Kernel "$(uname -r)"
+  row Uptime "$up"
+  row Desktop "KeraOS Horizon"
+  row Model "$model"
+  row CPU "$cpu"
+  row GPU "${gpu:-Unknown}"
+  row Memory "$mem"
+  row Disk "$disk"
+}
+art() {
+  printf '%s\n' \
+"$l  ███  $o      ▄███" \
+"$l  ███  $o     ███▀ " \
+"$l  ███  $o   ▄███▀  " \
+"$l  ███  $o ▄███▀    " \
+"$l  ███  $o ▀███▄    " \
+"$l  ███  $o   ▀███▄  " \
+"$l  ███  $o     ▀███▄" \
+"$l  ███  $o       ▀███"
+}
+echo
+art; printf '%s\n' "$n"
+info
+printf '\n  '; for c in 52 88 124 166 202 208 214 223; do printf '\033[48;5;%sm    ' "$c"; done; printf '%s\n\n' "$n"

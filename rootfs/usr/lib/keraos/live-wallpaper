@@ -1,0 +1,19 @@
+#!/bin/sh
+# live-wallpaper SRC HEIGHT FPS: turns a video into a silent looping wallpaper.
+# Prints the new video's path and the path of its still picture.
+set -e
+[ -f "$1" ] || exit 1
+case $2 in 720|1080|1440|2160) H=$2;; *) H=1080;; esac
+case $3 in 15|24|30|60) F=$3;; *) F=30;; esac
+D="${XDG_DATA_HOME:-$HOME/.local/share}/keraos/live"; mkdir -p "$D"
+ID=$(printf '%s|%s|%s|%s' "$1" "$H" "$F" "$(stat -c '%Y %s' "$1")" | sha1sum | cut -c1-12)
+V="$D/$ID.mp4"; P="$D/$ID.jpg"
+if [ ! -s "$V" ]; then
+    ffmpeg -nostdin -loglevel error -y -i "file:$1" -map 0:v:0 -an -vf "scale=-2:'min($H,ih)',scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=$F" \
+        -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -movflags +faststart "$D/$ID.part.mp4"
+    mv "$D/$ID.part.mp4" "$V"
+fi
+[ -s "$P" ] || ffmpeg -nostdin -loglevel error -y -i "$V" -frames:v 1 -q:v 3 "$P"
+# only the newest one is kept
+find "$D" -type f ! -name "$ID.*" -delete
+printf '%s\n%s\n' "$V" "$P"

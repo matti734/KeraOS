@@ -1,0 +1,35 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls.Basic
+import "netlib.js" as N
+AppWindow { id: w; width: Math.min(860, Screen.width - 32); height: Math.min(640, Screen.height - 124); minimumWidth: 600; minimumHeight: 420; title: "Task Manager";
+    property int tab: 0; property int pid: -1; property string pname: ""; property string msg: ""; readonly property var p: Procs.perf
+    onVisibilityChanged: Procs.start(visibility !== Window.Minimized && visibility !== Window.Hidden); Component.onCompleted: Procs.start(true)
+    function rate(b) { return b < 1000 ? "0 KB/s" : b < 1e6 ? (b / 1e3).toFixed(0) + " KB/s" : (b / 1e6).toFixed(1) + " MB/s" }
+    function mb(m) { return m >= 1024 ? (m / 1024).toFixed(1) + " GB" : m.toFixed(0) + " MB" }
+    function end(force) { if (pid < 0) return; if (Procs.end(pid, force)) { msg = (force ? "Force ended " : "Asked ") + pname + (force ? "" : " to close"); pid = -1 } else msg = pname + " belongs to the system and can’t be ended"; mt.restart() }
+    // tabs
+    Rectangle { x: 20; y: 6; width: 292; height: 46; radius: 23; color: Theme.high
+        Rectangle { x: 4 + w.tab * 142; y: 4; width: 142; height: 38; radius: 19; color: Theme.primary; Behavior on x { Anim { kind: "fast" } } }
+        Repeater { model: ["Processes", "Performance"]; Item { required property string modelData; required property int index; x: 4 + index * 142; width: 142; height: 46; Txt { anchors.centerIn: parent; text: parent.modelData; font.weight: Font.DemiBold; color: w.tab === parent.index ? Theme.inkPrimary : Theme.text; Behavior on color { ColorAnimation { duration: 150 } } } MouseArea { anchors.fill: parent; onClicked: w.tab = parent.index } } } }
+    Field { visible: w.tab === 0; anchors.right: parent.right; anchors.rightMargin: 20; y: 6; width: 230; height: 46; icon: "search"; placeholderText: "Search processes"; onTextChanged: Procs.filter = text }
+    Item { x: 20; y: 64; width: parent.width - 40; height: parent.height - 80; opacity: w.tab === 0 ? 1 : 0; visible: opacity > 0.01; transform: Translate { x: w.tab === 0 ? 0 : -80; Behavior on x { Anim {} } } Behavior on opacity { NumberAnimation { duration: 180 } }
+        Row { id: head; width: parent.width; height: 34; Repeater { model: [["name", "Name", 0.46], ["user", "Owner", 0.16], ["cpu", "CPU", 0.13], ["mem", "Memory", 0.15], ["pid", "PID", 0.10]]; Item { required property var modelData; readonly property bool on: Procs.sortBy === modelData[0]; width: head.width * modelData[2]; height: 34; Row { x: modelData[0] === "name" ? 18 : 0; height: 34; spacing: 3; Txt { height: 34; text: modelData[1]; font.pixelSize: 13; font.weight: Font.Bold; color: parent.parent.on ? Theme.primary : Theme.dim } Sym { visible: parent.parent.on; height: 34; name: "arrow_drop_down"; size: 18; color: Theme.primary } } MouseArea { anchors.fill: parent; enabled: modelData[0] !== "user"; onClicked: Procs.sortBy = modelData[0] } } } }
+        Rectangle { y: 38; width: parent.width; height: parent.height - 104; radius: 26; color: Theme.container; clip: true
+            ListView { id: lv; anchors.fill: parent; anchors.margins: 6; clip: true; model: Procs; ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle { id: r; required property var model; readonly property bool on: w.pid === model.pid; width: lv.width; height: 42; radius: 14; color: on ? Theme.primaryC : ra.containsMouse ? Theme.hover : "transparent"; readonly property color fg: on ? Theme.inkPrimaryC : Theme.text; readonly property real u: head.width
+                    Txt { x: 14; width: r.u * 0.46 - 26; height: 42; text: r.model.name; font.weight: Font.Medium; color: r.fg } Txt { x: r.u * 0.46 - 6; width: r.u * 0.15; height: 42; text: r.model.user; color: r.on ? r.fg : Theme.dim; font.pixelSize: 13 }
+                    Rectangle { x: r.u * 0.62 - 12; y: 7; width: 66; height: 28; radius: 9; color: Theme.primary; opacity: Math.min(0.55, r.model.cpu / 60) } Txt { x: r.u * 0.62 - 6; height: 42; text: r.model.cpu.toFixed(1) + "%"; font.family: Theme.mono; font.pixelSize: 13; color: r.fg }
+                    Txt { x: r.u * 0.75 - 6; height: 42; text: w.mb(r.model.mem); font.family: Theme.mono; font.pixelSize: 13; color: r.fg } Txt { x: r.u * 0.9 - 6; height: 42; text: r.model.pid; font.family: Theme.mono; font.pixelSize: 13; color: r.on ? r.fg : Theme.dim }
+                    MouseArea { id: ra; anchors.fill: parent; hoverEnabled: true; onClicked: { w.pid = r.model.pid; w.pname = r.model.name } } } } }
+        Txt { anchors.bottom: parent.bottom; x: 8; height: 48; text: mt.running ? w.msg : (w.p.procs || 0) + " processes"; color: Theme.dim } Timer { id: mt; interval: 4000 }
+        Row { anchors.right: parent.right; anchors.bottom: parent.bottom; height: 48; spacing: 6; Btn { height: 44; kind: "text"; text: "Force end"; enabled: w.pid > 0; onClicked: w.end(true) } Btn { height: 44; text: "End task"; enabled: w.pid > 0; onClicked: w.end(false) } } }
+    Grid { id: pg; x: 20; y: 64; width: parent.width - 40; height: parent.height - 84; columns: 2; spacing: 12; opacity: w.tab === 1 ? 1 : 0; visible: opacity > 0.01; transform: Translate { x: w.tab === 1 ? 0 : 80; Behavior on x { Anim {} } } Behavior on opacity { NumberAnimation { duration: 180 } }
+        Repeater { model: [
+            { t: "Processor", v: (w.p.cpu || 0).toFixed(0) + "%", s: (w.p.model || "") + ", " + (w.p.cores || 0) + " threads" + (w.p.ghz ? ", " + w.p.ghz.toFixed(2) + " GHz" : ""), h: Procs.cpuHist, m: 100, c: Theme.primary, i: "memory", tc: "#f26b1d" },
+            { t: "Memory", v: (w.p.mem || 0).toFixed(0) + "%", s: w.mb(w.p.memUsed || 0) + " of " + w.mb(w.p.memTotal || 0) + " in use", h: Procs.memHist, m: 100, c: Theme.dark ? "#7cc7ff" : "#1c6fb5", i: "developer_board", tc: "#2f7de1" },
+            { t: "Network", v: w.rate(w.p.net || 0), s: Sys.net.name ? Sys.net.name : "Not connected", h: Procs.netHist, m: Math.max(1e5, ...Procs.netHist), c: Theme.dark ? "#8fdc9b" : "#21803f", i: "swap_vert", tc: "#2f9e55" },
+            { t: "Disk", v: w.rate(w.p.disk || 0), s: "Up for " + N.dur(w.p.uptime || 0), h: Procs.diskHist, m: Math.max(1e6, ...Procs.diskHist), c: Theme.dark ? "#d3b3ff" : "#7440b8", i: "hard_drive", tc: "#8a4fd0" }]
+            Rectangle { id: pcard; required property var modelData; width: (pg.width - 12) / 2; height: (pg.height - 12) / 2; radius: 30; color: Theme.container
+                Tile { x: 18; y: 18; size: 38; name: pcard.modelData.i; tint: pcard.modelData.tc } Txt { x: 68; y: 18; height: 38; text: pcard.modelData.t; font.pixelSize: 17; font.weight: Font.Bold } Txt { anchors.right: parent.right; anchors.rightMargin: 20; y: 18; height: 38; text: pcard.modelData.v; font.pixelSize: 24; font.weight: Font.Bold; color: pcard.modelData.c }
+                Txt { x: 20; y: 62; width: parent.width - 40; text: pcard.modelData.s; font.pixelSize: 13; color: Theme.dim } Graph { x: 18; y: 90; width: parent.width - 36; height: parent.height - 106; values: pcard.modelData.h; max: pcard.modelData.m; line: pcard.modelData.c } } } } }

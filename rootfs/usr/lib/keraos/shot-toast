@@ -1,0 +1,17 @@
+#!/bin/sh
+# Tells the user where the screenshot went; clicking opens it.
+[ -f "$1" ] || exec /usr/lib/keraos/notify "Screenshot" kera-photos "The screenshot couldn’t be saved" "Check that there’s space left on your drive."
+exec python3 - "$1" <<'P'
+import subprocess, sys
+f = sys.argv[1]
+o = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
+                    "Screenshot", "0", "kera-photos", "Screenshot copied", "Also saved in Pictures, Screenshots.", '["default", "Open"]', "{}", "6000"], capture_output=True, text=True).stdout
+nid = o.strip("(),\n ").replace("uint32", "").strip()
+m = subprocess.Popen(["timeout", "15", "gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"], stdout=subprocess.PIPE, text=True)
+for line in m.stdout:
+    if "ActionInvoked" in line and nid in line:
+        subprocess.Popen(["kera-app", "photos", f]); break
+    if "NotificationClosed" in line and nid in line:
+        break
+m.kill()
+P

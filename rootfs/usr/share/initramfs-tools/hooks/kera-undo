@@ -1,0 +1,6 @@
+#!/bin/sh
+case $1 in prereqs) exit 0;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/bin/btrfs /usr/bin
+manual_add_modules btrfs
+exit 0

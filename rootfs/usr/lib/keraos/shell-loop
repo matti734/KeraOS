@@ -1,0 +1,10 @@
+#!/bin/sh
+# Keeps the shell on screen if it ever stops. If it stops four times in a minute, offers help.
+n=0; t=$(date +%s)
+while :; do
+  /usr/bin/kera-shell >>"$XDG_RUNTIME_DIR/kera-shell.log" 2>&1
+  now=$(date +%s); [ $((now - t)) -gt 60 ] && { n=0; t=$now; }
+  n=$((n+1))
+  if [ $n -ge 4 ]; then /usr/bin/kera-app rescue >>"$XDG_RUNTIME_DIR/kera-shell.log" 2>&1 || konsole; n=0; t=$(date +%s); fi
+  sleep 0.4
+done

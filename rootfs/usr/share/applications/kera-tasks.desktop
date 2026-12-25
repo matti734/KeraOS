@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=See what is running
+Exec=kera-app tasks
+Icon=kera-tasks
+Categories=System;Monitor;
+Keywords=process;memory;cpu;kill;
+StartupWMClass=kera-tasks

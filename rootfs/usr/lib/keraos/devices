@@ -1,0 +1,113 @@
+#!/usr/bin/python3
+"""Lists the computer's hardware as JSON for the KeraOS Device Manager."""
+import glob, json, os, shlex, subprocess
+
+
+def out(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def pci():
+    devs = []
+    for block in out("lspci", "-k", "-vmm").strip().split("\n\n"):
+        d = dict(l.split(":\t", 1) for l in block.splitlines() if ":\t" in l)
+        if d:
+            devs.append(d)
+    return devs
+
+
+def item(icon, name, sub="", state=""):
+    return {"icon": icon, "name": name, "sub": sub, "state": state}
+
+
+def main():
+    groups = []
+
+    def group(title, items):
+        if items:
+            groups.append({"title": title, "items": items})
+
+    cpu = {}
+    for line in read("/proc/cpuinfo").splitlines():
+        if line.startswith("model name"):
+            cpu["name"] = line.split(":", 1)[1].strip()
+            break
+    mem = next((int(l.split()[1]) for l in read("/proc/meminfo").splitlines() if l.startswith("MemTotal")), 0)
+    model = " ".join(x for x in (read("/sys/class/dmi/id/sys_vendor"), read("/sys/class/dmi/id/product_name")) if x)
+    group("Computer", [item("computer", model or "This computer", "Kernel " + os.uname().release),
+                       item("memory", cpu.get("name", "Processor"), "%d threads" % (os.cpu_count() or 1)),
+                       item("developer_board", "Memory", "%.1f GB" % (mem / 1048576))])
+
+    devs = pci()
+    kinds = [("Graphics", "monitor", ("VGA", "3D", "Display")), ("Network adapters", "lan", ("Network", "Ethernet")),
+             ("Sound", "volume_up", ("Audio", "Multimedia")), ("Storage controllers", "hard_drive", ("SATA", "NVM", "RAID", "IDE", "Mass storage", "SD Host")),
+             ("Other devices on the board", "developer_board", ("",))]
+    done = set()
+    for title, icon, keys in kinds:
+        items = []
+        for i, d in enumerate(devs):
+            if i in done or not any(k.lower() in d.get("Class", "").lower() for k in keys):
+                continue
+            done.add(i)
+            drv = d.get("Driver", "")
+            bridge = "bridge" in d.get("Class", "").lower()
+            items.append(item(icon, d.get("Vendor", "") + " " + d.get("Device", ""), d.get("Class", "") + (" · driver " + drv if drv else ""),
+                              "Working" if drv else ("" if bridge else "No driver")))
+        group(title, items)
+
+    drives = []
+    try:
+        for d in json.loads(out("lsblk", "-J", "-d", "-b", "-o", "NAME,MODEL,SIZE,TYPE,TRAN,RM")).get("blockdevices", []):
+            if d["type"] in ("disk", "rom") and not d["name"].startswith(("loop", "ram", "zram")):
+                size = "%.0f GB" % (int(d.get("size") or 0) / 1e9)
+                drives.append(item("usb" if d.get("tran") == "usb" else "hard_drive", (d.get("model") or d["name"]).strip(),
+                                   "/dev/%s · %s%s" % (d["name"], size, " · " + d["tran"].upper() if d.get("tran") else "")))
+    except (ValueError, KeyError):
+        pass
+    group("Drives", drives)
+
+    inputs, seen = [], set()
+    for block in read("/proc/bus/input/devices").split("\n\n"):
+        lines = block.splitlines()
+        name = next((l.split('"')[1] for l in lines if l.startswith("N:") and '"' in l), "")
+        handlers = next((l for l in lines if l.startswith("H:")), "")
+        low = name.lower()
+        if not name or name in seen or any(x in low for x in ("button", "switch", "speaker", "hdmi", "headphone", "video bus", "dp,pcm", "hda ")):
+            continue
+        seen.add(name)
+        icon = "touchpad_mouse" if "touchpad" in low else "touch_app" if "touch" in low else "mouse" if "mouse" in handlers else "keyboard"
+        inputs.append(item(icon, name))
+    group("Keyboard, mouse and touch", inputs)
+
+    usb = []
+    for line in out("lsusb").splitlines():
+        parts = line.split(None, 6)
+        if len(parts) == 7 and "root hub" not in parts[6].lower():
+            usb.append(item("usb", parts[6], "USB " + parts[5]))
+    group("USB devices", usb)
+
+    cams = [item("photo_camera", read(p + "/name") or "Camera") for p in sorted(glob.glob("/sys/class/video4linux/video*")) if read(p + "/index") == "0"]
+    group("Cameras", cams)
+
+    bats = []
+    for p in glob.glob("/sys/class/power_supply/*"):
+        if read(p + "/type") == "Battery" and read(p + "/scope") != "Device":
+            bats.append(item("battery_full", (read(p + "/manufacturer") + " " + read(p + "/model_name")).strip() or "Battery",
+                             read(p + "/status"), read(p + "/capacity") + "%"))
+    group("Battery", bats)
+    print(json.dumps(groups))
+
+
+if __name__ == "__main__":
+    main()

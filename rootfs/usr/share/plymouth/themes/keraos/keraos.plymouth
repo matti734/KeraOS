@@ -1,0 +1,7 @@
+[Plymouth Theme]
+Name=KeraOS
+Description=KeraOS boot splash
+ModuleName=script
+[script]
+ImageDir=/usr/share/plymouth/themes/keraos
+ScriptFile=/usr/share/plymouth/themes/keraos/keraos.script

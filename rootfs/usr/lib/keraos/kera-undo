@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Saves and restores copies of the system (Btrfs snapshots). Home folders are never touched.
+# kera-undo list | save LABEL | restore ID | menu | tidy
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+[ "$(id -u)" = 0 ] || exit 1
+T=/run/keraos/top; KEEP=3
+ok() { [ "$(findmnt -no FSTYPE /)" = btrfs ] && findmnt -no OPTIONS / | grep -q 'subvol=/@\(,\|$\)'; }
+top() { mkdir -p $T; mountpoint -q $T || mount -t btrfs -o subvolid=5 "$(findmnt -no SOURCE / | sed 's/\[.*//')" $T || exit 1; mkdir -p $T/@restore; }
+drop() { btrfs subvolume delete -R "$1" >/dev/null 2>&1 || btrfs subvolume delete "$1" >/dev/null 2>&1; }
+clean() { [[ $1 =~ ^[0-9]{8}-[0-9]{6}$ ]] && [ -d "$T/@restore/$1" ]; }
+case $1 in
+list)
+  if ! ok; then echo '{"supported":false,"points":[]}'; exit 0; fi; top
+  echo -n '{"supported":true,"points":['; s=; for i in $(ls -r $T/@restore | grep -E '^[0-9]{8}-[0-9]{6}$'); do echo -n "$s"; cat "$T/@restore/$i.json" 2>/dev/null || echo -n "{\"id\":\"$i\",\"time\":0,\"label\":\"\"}"; s=,; done; echo ']}';;
+save)
+  ok || exit 0; top; i=$(date +%Y%m%d-%H%M%S); L=$(printf %s "${2:-Saved copy}" | tr -d '"\\\n')
+  btrfs subvolume snapshot / "$T/@restore/$i" >/dev/null || exit 1
+  printf '{"id":"%s","time":%s,"label":"%s"}' "$i" "$(date +%s)" "$L" > "$T/@restore/$i.json"
+  for o in $(ls -r $T/@restore | grep -E '^[0-9]{8}-[0-9]{6}$' | tail -n +$((KEEP+1))); do drop "$T/@restore/$o"; rm -f "$T/@restore/$o.json"; done
+  update-grub >/dev/null 2>&1; echo "$i";;
+restore)
+  ok || exit 1; top; clean "$2" || exit 1; O=$T/@old-$(date +%s)
+  mv $T/@ "$O" || exit 1
+  if btrfs subvolume snapshot "$T/@restore/$2" $T/@ >/dev/null; then btrfs filesystem sync $T; else mv "$O" $T/@; exit 1; fi;;
+menu) # entries for the menu shown when the PC starts
+  ok || exit 0; top; U=$(findmnt -no UUID /); first=1
+  for i in $(ls -r $T/@restore | grep -E '^[0-9]{8}-[0-9]{6}$'); do
+    k=$(ls $T/@restore/$i/boot/vmlinuz-* 2>/dev/null | sort -V | tail -1); k=${k##*/vmlinuz-}; [ -n "$k" ] && [ -f "$T/@restore/$i/boot/initrd.img-$k" ] || continue
+    [ -f "$T/@restore/$i/usr/share/initramfs-tools/scripts/local-premount/kera-undo" ] || continue
+    [ $first = 1 ] && { echo 'submenu "Go back to an earlier KeraOS" {'; first=0; }
+    t=$(sed 's/.*"time":\([0-9]*\).*/\1/' "$T/@restore/$i.json"); l=$(sed 's/.*"label":"\([^"]*\)".*/\1/' "$T/@restore/$i.json")
+    cat <<M
+  menuentry "$(date -d @$t '+%d/%m/%Y %H:%M'): $l" {
+    insmod part_gpt
+    insmod btrfs
+    search --no-floppy --fs-uuid --set=root $U
+    linux /@restore/$i/boot/vmlinuz-$k root=UUID=$U ro rootflags=subvol=@ quiet loglevel=3 kera.undo=$i
+    initrd /@restore/$i/boot/initrd.img-$k
+  }
+M
+  done; [ $first = 0 ] && echo '}'; exit 0;;
+tidy) ok || exit 0; top; for d in $T/@old-*; do [ -d "$d" ] && drop "$d"; done; update-grub >/dev/null 2>&1; umount $T; exit 0;;
+*) exit 2;;
+esac

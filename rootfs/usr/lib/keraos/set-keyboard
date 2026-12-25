@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in it|us|gb|de|fr|es|pt|ch) ;; *) exit 2;; esac
+printf '[Layout]\nUse=true\nLayoutList=%s\nModel=pc105\n' "$1" > "${XDG_CONFIG_HOME:-$HOME/.config}/kxkbrc"
+dbus-send --session --type=signal /Layouts org.kde.keyboard.reloadConfig
+sudo -n localectl set-x11-keymap "$1" pc105 2>/dev/null || true

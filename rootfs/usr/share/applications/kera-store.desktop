@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Store
+Comment=Get apps from Flathub
+Exec=kera-app store
+Icon=kera-store
+Categories=System;PackageManager;
+Keywords=flatpak;flathub;software;apps;
+StartupWMClass=kera-store

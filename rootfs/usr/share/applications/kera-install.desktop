@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install KeraOS
+Comment=Put KeraOS on this computer
+Exec=kera-app install
+Icon=kera-install
+Categories=System;
+Keywords=installer;disk;setup;
+StartupWMClass=kera-install

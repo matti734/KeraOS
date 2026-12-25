@@ -1,0 +1,12 @@
+#!/bin/sh
+# Goes back to a saved copy of the system, chosen in the startup menu (kera.undo=ID).
+case $1 in prereqs) exit 0;; esac
+for a in $(cat /proc/cmdline); do case $a in kera.undo=*) I=${a#kera.undo=};; esac; done
+[ -n "$I" ] || exit 0
+case $I in *[!0-9-]*) exit 0;; esac
+D=$ROOT; case $D in UUID=*) D=/dev/disk/by-uuid/${D#UUID=};; esac
+modprobe btrfs 2>/dev/null; mkdir -p /kera; mount -t btrfs -o subvolid=5 "$D" /kera || exit 0
+if [ -d "/kera/@restore/$I" ] && mv /kera/@ "/kera/@old-$(date +%s)"; then
+  btrfs subvolume snapshot "/kera/@restore/$I" /kera/@ >/dev/null 2>&1 || { for o in /kera/@old-*; do :; done; mv "$o" /kera/@; }
+fi
+sync; umount /kera; exit 0

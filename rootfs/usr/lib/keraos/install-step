@@ -1,0 +1,63 @@
+#!/bin/sh
+# Turns the unpacked live system into an installed one. Run by the installer.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+pre() {   # before the new account is made: remove the passwordless live account
+    userdel -rf kera 2>/dev/null
+    rm -rf /home/kera /etc/sudoers.d/keraos-live /etc/polkit-1/rules.d/48-keraos-live-write.rules
+    rm -f /etc/systemd/system/kera-debug.service /etc/systemd/system/*.wants/kera-debug.service
+}
+
+post() {
+    set -e
+    U=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
+    [ -n "$U" ] || { echo "no user account was created"; exit 1; }
+    H=$(getent passwd "$U" | cut -d: -f6)
+    mkdir -p /etc/systemd/system/keraos-session.service.d /etc/keraos
+    printf '[Service]\nUser=%s\nWorkingDirectory=%s\n' "$U" "$H" > /etc/systemd/system/keraos-session.service.d/user.conf
+    sed -i "s/subject.user == \"kera\"/subject.user == \"$U\"/; s/^\/\/ Live session: the/\/\/ The/" /etc/polkit-1/rules.d/49-keraos-live.rules
+    mv /etc/polkit-1/rules.d/49-keraos-live.rules /etc/polkit-1/rules.d/49-keraos.rules
+    printf 'installed %s\n' "$(date -u +%F)" > /etc/keraos/installed
+
+    XKBLAYOUT=us; XKBVARIANT=
+    [ -r /etc/default/keyboard ] && . /etc/default/keyboard
+    mkdir -p "$H/.config/keraos"
+    systemctl enable kera-check.timer || true
+    printf '{"setupDone":true,"hasPassword":true,"keyboard":"%s"}\n' "$XKBLAYOUT" > "$H/.config/keraos/prefs.json"
+    printf '[Layout]\nLayoutList=%s\nVariantList=%s\nUse=true\n' "$XKBLAYOUT" "$XKBVARIANT" > "$H/.config/kxkbrc"
+    chown -R "$U:$U" "$H/.config"
+
+    printf '#!/bin/sh\ncommand -v update-grub >/dev/null && update-grub\nexit 0\n' > /etc/kernel/postinst.d/zz-kera-update-grub
+    cp /etc/kernel/postinst.d/zz-kera-update-grub /etc/kernel/postrm.d/zz-kera-update-grub
+    chmod 755 /etc/kernel/post*.d/zz-kera-update-grub
+
+    rm -f /usr/share/applications/kera-install.desktop
+    DEBIAN_FRONTEND=noninteractive apt-get -y purge live-boot live-boot-initramfs-tools calamares calamares-settings-debian || echo "could not remove the live tools"
+    rm -rf /etc/calamares /usr/share/keraos/installer /usr/lib/keraos/kera-install
+    update-initramfs -c -k all || update-initramfs -u -k all
+}
+
+boot() {  # outside the new system: name the startup entry and add a fallback loader only if none exists
+    R=$1
+    [ -d /sys/firmware/efi ] || exit 0
+    E=$R/boot/efi/EFI
+    [ -f "$E/debian/shimx64.efi" ] || exit 0
+    F=$(find "$E" -maxdepth 2 -iname bootx64.efi | head -1)
+    if [ -z "$F" ]; then
+        D=$(find "$E" -maxdepth 1 -iname boot | head -1); D=${D:-$E/BOOT}
+        mkdir -p "$D"
+        cp "$E/debian/shimx64.efi" "$D/BOOTX64.EFI"
+        cp "$E/debian/grubx64.efi" "$D/grubx64.efi"
+        [ -f "$E/debian/mmx64.efi" ] && cp "$E/debian/mmx64.efi" "$D/mmx64.efi"
+    fi
+    PART=$(findmnt -no SOURCE "$R/boot/efi") || exit 0
+    DISK=/dev/$(lsblk -no PKNAME "$PART" | head -1)
+    NUM=$(cat "/sys/class/block/$(basename "$PART")/partition") || exit 0
+    for n in $(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} KeraOS\([\t ].*\)\{0,1\}$/\1/p'); do efibootmgr -q -b "$n" -B; done
+    if efibootmgr -q -c -d "$DISK" -p "$NUM" -L KeraOS -l '\EFI\debian\shimx64.efi'; then
+        for n in $(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} debian\([\t ].*\)\{0,1\}$/\1/p'); do efibootmgr -q -b "$n" -B; done
+    fi
+    exit 0
+}
+
+case $1 in pre) pre; exit 0;; post) post;; boot) boot "$2";; *) exit 2;; esac

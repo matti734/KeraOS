@@ -1,0 +1,65 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Effects
+import QtQuick.Controls.Basic
+import "pages.js" as P
+GlassWindow { id: w; property var shell; readonly property bool open: shell.startOpen; property bool all: false; property bool power: false; property string q: ""
+    width: Screen.width; height: Screen.height - (Theme.ember ? 0 : Theme.barH)
+    function place() { Surface.layer(w, "kera-start", Theme.ember ? 3 : 2, 15, Theme.ember ? -1 : 0, 1) }
+    Connections { target: Theme; function onStyleChanged() { w.place() } }
+    Component.onCompleted: { place(); ready = true; if (open) openChanged() }
+    property bool ready: false
+    // Icons fly in when the menu opens, not on every letter typed or while scrolling.
+    property bool entering: false; property int wave: 0; function enter() { entering = true; enterT.restart() }
+    Timer { id: enterT; interval: 900; onTriggered: w.entering = false }
+    function prep() { card.ty = 260; card.scale = 0.82; card.opacity = 0 }
+    onOpenChanged: if (ready) { if (open) { all = false; power = false; search.text = ""; out.stop(); enter(); wave++; if (Theme.ember) { growOut.stop(); card.ty = 0; card.scale = 1; card.opacity = 1; visible = true; growIn.restart(); upd = Sys.read("/run/keraos/update").trim() } else reveal(prep, inn); search.forceActiveFocus() } else { inn.stop(); if (Theme.ember) { growIn.stop(); growOut.restart() } else conceal(out) } }
+    readonly property var pins: ["kera-files", "firefox", "kera-store", "kera-settings", "kera-tasks", "org.kde.konsole", "kera-notes", "kera-photos", "kera-calc", "kera-devices", "kera-write", "kera-install"].map(i => Apps.list.find(a => a.id === i)).filter(a => a)
+    readonly property var shown: { const s = q.trim().toLowerCase(); if (s) return Apps.list.filter(a => (a.name + " " + a.keywords + " " + a.comment).toLowerCase().includes(s)).sort((a, b) => b.name.toLowerCase().startsWith(s) - a.name.toLowerCase().startsWith(s)).concat(s.length > 1 ? P.pages.filter(p => (p.t + " " + p.k).toLowerCase().includes(s)).slice(0, 6).map(p => ({ id: "settings:" + p.id, name: p.t, icon: "kera-settings" })) : []); return all ? Apps.list : pins }
+    SequentialAnimation { id: out; ParallelAnimation { Anim { target: card; property: "ty"; to: card.height * 0.5; kind: "exit" } Anim { target: card; property: "scale"; to: 0.86; kind: "exit" } NumberAnimation { target: card; property: "opacity"; to: 0; duration: 180 } } ScriptAction { script: w.visible = false } }
+    // Ember: the pill itself grows into the menu
+    property real grow: 1; readonly property real gw: Math.min(780, width - 24); readonly property real gh: Math.min(600, height - 24)
+    NumberAnimation { id: growIn; target: w; property: "grow"; from: 0; to: 1; duration: Math.round(520 * Theme.speed); easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.spatial }
+    SequentialAnimation { id: growOut; NumberAnimation { target: w; property: "grow"; to: 0; duration: Math.round(260 * Theme.speed); easing.type: Easing.InOutCubic } ScriptAction { script: { w.visible = false; w.grow = 1 } } }
+    property string upd: ""
+    ParallelAnimation { id: inn; Anim { target: card; property: "ty"; to: 0; kind: "spatial" } Anim { target: card; property: "scale"; to: 1 } NumberAnimation { target: card; property: "opacity"; to: 1; duration: 160 } }
+    MouseArea { anchors.fill: parent; onClicked: w.shell.closeAll() }
+    RectangularShadow { visible: Theme.ember; anchors.fill: card; radius: card.radius; blur: 60; color: Theme.stock ? "#59ff7a1e" : Qt.alpha(Theme.vivid, 0.35) }
+    Glass { id: card; property real ty: 0; clip: true
+        width: Theme.ember ? w.shell.pillW + (w.gw - w.shell.pillW) * w.grow : Math.min(640, parent.width - 24); height: Theme.ember ? 60 + (w.gh - 60) * w.grow : Math.min(600, parent.height - 24)
+        radius: Theme.ember ? 30 + 12 * Math.min(1, w.grow) : 36; border.color: Theme.ember ? Qt.alpha(Theme.vivid, 0.45) : Theme.glassEdge
+        x: Theme.isle ? 12 : (parent.width - width) / 2; y: parent.height - height - (Theme.ember ? 12 : 6) + ty; transformOrigin: Theme.isle ? Item.BottomLeft : Item.Bottom
+        Item { id: inside; width: parent.width; height: parent.height; opacity: Theme.ember ? Math.max(0, Math.min(1, w.grow * 1.6 - 0.6)) : 1
+        MouseArea { anchors.fill: parent; onClicked: w.power = false }
+        Field { id: search; x: 24; y: 24; width: parent.width - 48; height: 52; icon: "search"; bg: Theme.glassFill; placeholderText: "Search apps and settings"; onTextChanged: w.q = text; onAccepted: if (w.q && w.shown.length) w.shell.launch(w.shown[0].id)
+            Keys.onEscapePressed: w.shell.closeAll() }
+        Txt { x: 32; y: 94; height: 32; text: w.q ? "Results" : w.all ? "All apps" : "Pinned"; font.pixelSize: 16; font.weight: Font.Bold }
+        Btn { visible: !w.q; anchors.right: parent.right; anchors.rightMargin: 24; y: 92; height: 36; kind: "tonal"; text: w.all ? "Pinned" : "All apps"; onClicked: { w.enter(); w.all = !w.all } }
+        GridView { id: grid; x: 20; y: 138; width: parent.width - 40; height: parent.height - 138 - 88 - (Theme.ember ? 84 : 0); clip: true; cellWidth: width / 6; cellHeight: 108; model: w.shown; boundsBehavior: Flickable.DragAndOvershootBounds; ScrollBar.vertical: ScrollBar {}
+            delegate: Item { id: d; required property var modelData; required property int index; width: grid.cellWidth; height: 108
+                Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 20; color: am.containsMouse || (w.q && d.index === 0) ? Theme.glassFill : "transparent"; Behavior on color { ColorAnimation { duration: 120 } } }
+                AppIcon { id: ai; anchors.horizontalCenter: parent.horizontalCenter; y: 14; size: 52; icon: d.modelData.icon; scale: am.pressed ? 0.82 : 1; Behavior on scale { Anim { kind: "fast" } } }
+                Txt { x: 6; y: 72; width: parent.width - 12; text: d.modelData.name; font.pixelSize: 12; font.weight: Font.Medium; horizontalAlignment: Text.AlignHCenter }
+                property real k: 1; opacity: Math.min(1, k); transform: Translate { y: (1 - d.k) * 46 }
+                Component.onCompleted: if (w.entering && index < 24) { k = 0; ent.start() }
+                Connections { target: w; function onWaveChanged() { if (d.index < 24) { d.k = 0; ent.restart() } } }
+                SequentialAnimation { id: ent; PauseAnimation { duration: 40 + d.index * 18 } Anim { target: d; property: "k"; to: 1 } }
+                MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: w.shell.launch(d.modelData.id) } } }
+        Txt { visible: w.q && !w.shown.length; anchors.centerIn: parent; text: "Nothing matches “" + w.q + "”"; color: Theme.dim }
+        Row { visible: Theme.ember; x: 16; y: parent.height - 164; width: parent.width - 32; height: 76; spacing: 8
+            Rectangle { width: (parent.width - 8) / 2; height: 76; radius: 24 * Theme.round; color: w.upd ? Theme.primary : Theme.glassFill
+                Column { x: 20; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 140; Txt { width: parent.width; text: w.upd ? "Update ready" : "KeraOS is up to date"; font.weight: Font.Bold; font.pixelSize: 15; color: w.upd ? Theme.inkPrimary : Theme.text } Txt { width: parent.width; text: w.upd ? "You can undo it" : "Build " + Theme.build.build; font.pixelSize: 13; color: w.upd ? Theme.inkPrimary : Theme.dim } }
+                Btn { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; kind: "tonal"; text: w.upd ? "Install" : "Updates"; onClicked: w.shell.settings("updates") } }
+            Rectangle { width: (parent.width - 8) / 2; height: 76; radius: 24 * Theme.round; color: Theme.glassFill
+                Slid { x: 16; width: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; track: Theme.glassFill; icon: "volume_up"; value: Sys.muted ? 0 : Sys.volume; onMoved: v => { Sys.muted = false; Sys.volume = v } } } }
+        Rectangle { x: 16; width: parent.width - 32; height: 64; y: parent.height - 80; radius: 24; color: Theme.glassFill
+            Rectangle { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 40; radius: 20; color: Theme.primary; Txt { anchors.centerIn: parent; text: Sys.userName.charAt(0).toUpperCase(); color: Theme.inkPrimary; font.pixelSize: 18; font.weight: Font.Bold } }
+            Txt { x: 64; height: parent.height; width: 260; text: Sys.userName; font.weight: Font.DemiBold; font.pixelSize: 15 }
+            IconBtn { anchors.right: pw.left; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter; icon: "settings"; tip: "Settings"; onClicked: w.shell.settings("") }
+            IconBtn { id: pw; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; icon: "power_settings_new"; tip: "Power"; onClicked: w.power = !w.power } }
+        Rectangle { id: pm; visible: opacity > 0.02; opacity: w.power ? 1 : 0; scale: w.power ? 1 : 0.6; transformOrigin: Item.BottomRight; Behavior on scale { Anim { kind: "fast" } } Behavior on opacity { NumberAnimation { duration: 120 } }
+            width: 220; height: pc.height + 16; radius: 22; color: Theme.high; border.color: Theme.glassEdge; anchors.right: parent.right; anchors.rightMargin: 24; y: parent.height - height - 88
+            Column { id: pc; x: 8; y: 8; width: parent.width - 16
+                Repeater { model: [["lock", "Lock", 0], ["bedtime", "Sleep", 1], ["restart_alt", "Restart", 2], ["power_settings_new", "Shut down", 3]]
+                    Rectangle { required property var modelData; width: pc.width; height: 44; radius: 14; color: pma.containsMouse ? Theme.hover : "transparent"; Sym { x: 12; name: modelData[0]; size: 20; anchors.verticalCenter: parent.verticalCenter } Txt { x: 44; height: parent.height; text: modelData[1] }
+                        MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: { w.shell.closeAll(); if (modelData[2] === 0) w.shell.lock(); else if (modelData[2] === 1) { w.shell.lock(); Sys.detach(["systemctl", "suspend"]) } else Sys.detach(["systemctl", modelData[2] === 2 ? "reboot" : "poweroff"]) } } } } } } } } }

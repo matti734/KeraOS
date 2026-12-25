@@ -1,0 +1,1 @@
+{ "KPackageStructure": "KWin/Effect", "KPlugin": { "Id": "kera_motion", "Name": "KeraOS motion", "Description": "Windows spring from and into the taskbar", "Category": "Window Open/Close Animation", "EnabledByDefault": true, "License": "GPL-2.0-or-later" }, "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js" }

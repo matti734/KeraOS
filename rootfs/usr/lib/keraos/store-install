@@ -1,0 +1,6 @@
+#!/bin/sh
+# store-install APP_ID : installs an app from Flathub for the current user.
+set -e
+flatpak remote-add --user --if-not-exists flathub /usr/share/keraos/flathub.flatpakrepo
+flatpak install --user -y --noninteractive flathub "$1"
+kbuildsycoca6 >/dev/null 2>&1 || true

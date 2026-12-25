@@ -1,0 +1,21 @@
+#!/bin/sh
+# What the "Report a problem" window shows: build and hardware, nothing personal.
+python3 - <<'P'
+import json, re, subprocess
+def out(c):
+    try: return subprocess.run(c, shell=True, capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception: return ""
+def read(p):
+    try: return open(p).read().strip()
+    except OSError: return ""
+b = json.loads(read("/usr/share/keraos/build.json") or "{}")
+print("KeraOS %s %s, build %s (%s)" % (b.get("version"), b.get("channel"), b.get("build"), "installed" if read("/etc/keraos/installed") else "live"))
+print("PC: %s %s" % (read("/sys/class/dmi/id/sys_vendor"), read("/sys/class/dmi/id/product_name")))
+print("Processor: " + (re.findall(r"model name\s*:\s*(.*)", read("/proc/cpuinfo")) or ["?"])[0])
+print("Memory: %.1f GB" % (int(re.search(r"MemTotal:\s+(\d+)", read("/proc/meminfo")).group(1)) / 1048576))
+print("Graphics: " + (out("lspci | grep -Ei 'vga|3d|display' | cut -d: -f3-").replace("\n", ";") or "?"))
+print("Kernel: " + read("/proc/sys/kernel/osrelease"))
+print("Failed services: " + (out("systemctl --failed --no-legend --plain | cut -d' ' -f1 | tr '\\n' ' '") or "none"))
+log = [l for l in out("tail -n 40 $XDG_RUNTIME_DIR/kera-shell.log").splitlines() if l.strip()][-12:]
+if log: print("\nDesktop log:\n" + "\n".join(re.sub(r"/home/[^/\s]+", "/home/USER", l)[:200] for l in log))
+P

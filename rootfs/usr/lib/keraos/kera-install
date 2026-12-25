@@ -1,0 +1,16 @@
+#!/bin/sh
+# Opens the KeraOS installer (live session only).
+[ -e /etc/keraos/installed ] && exit 1
+[ "$(id -u)" = 0 ] || exec sudo -n --preserve-env=WAYLAND_DISPLAY,XDG_RUNTIME_DIR "$0" "$1"
+case $WAYLAND_DISPLAY in /*) ;; *) WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}";; esac
+install -d -m700 /run/kera-install
+export WAYLAND_DISPLAY XDG_RUNTIME_DIR=/run/kera-install QT_QPA_PLATFORM=wayland
+pgrep -x calamares >/dev/null && exit 0
+# the installer follows light or dark mode
+B=/etc/calamares/branding/keraos; T=/usr/share/keraos/installer; [ -d $T ] || cp -a $B $T
+if [ "$1" = light ]; then set -- fff8f5 fbece2 f5e4d9 231a14 5b4a40 b94700 ffffff ffdbc7 371000 dcc4b6 6; else set -- 19120e 251d18 302721 f3dfd4 d3bdb0 ff9d57 481f00 6b2f00 ffdbc7 54433a 10; fi
+for f in branding.desc show.qml stylesheet.qss calamares-sidebar.qml calamares-navigation.qml; do
+  sed "s/@BG@/#$1/g; s/@CARD@/#$2/g; s/@HI@/#$3/g; s/@TX@/#$4/g; s/@DIM@/#$5/g; s/@PRI@/#$6/g; s/@INK@/#$7/g; s/@PC@/#$8/g; s/@IPC@/#$9/g; s/@LN@/#${10}/g; s/@SCENE@/${11}/g" $T/$f > $B/$f
+done
+cp /usr/share/keraos/art/k-$([ "${11}" = 6 ] && echo light || echo dark).svg $B/logo.svg
+exec calamares

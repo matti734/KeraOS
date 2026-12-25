@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Report a problem
+Exec=/usr/bin/kera-app report
+Icon=kera-settings
+NoDisplay=true

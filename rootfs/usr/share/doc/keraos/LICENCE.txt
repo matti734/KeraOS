@@ -1,0 +1,42 @@
+KERAOS LICENCE
+
+Copyright (c) 2026 matti734
+
+KeraOS is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, version 3.
+It comes with no warranty. The full text is in /usr/share/doc/keraos/LICENSE.
+
+This covers the parts made for KeraOS: the desktop, the KeraOS apps, their icons, the
+wallpapers, the cursor, the start and shutdown animations and the build scripts.
+Their source code is at https://github.com/matti734/KeraOS
+
+
+THE NAME AND LOGO
+
+The KeraOS name and the K logo are not covered by the licence. You may use them for the
+original KeraOS and to talk about it. If you share a changed version, give it another
+name and another logo.
+
+
+OTHER SOFTWARE IN KERAOS
+
+KeraOS includes many programs and libraries by other people, among them the Linux
+kernel, Debian packages, KDE's KWin and Frameworks, Qt, Wine,
+Proton (GE-Proton), Mesa and Firefox. Each one
+keeps its own licence. The licence of every package is in
+/usr/share/doc/<package>/copyright, and the common licence texts are in
+/usr/share/common-licenses. The window animation effect in
+/usr/share/kwin/effects/kera_motion is under the GPL, version 2 or later. Proton is in
+/usr/lib/proton, with its own licence files. The clock digits are made from Google Sans
+Flex, under the SIL Open Font License. The font and
+symbol licences are in /usr/share/doc/keraos.
+
+SOURCES.txt, next to this file, lists the exact source package and version of all the
+Debian software in this build, with a link to download each one. For at least three
+years after you received this build, anyone can also ask for the complete source code of
+the software in it that is under the GPL or LGPL, for no more than the cost of sending
+it: open an issue at https://github.com/matti734/KeraOS/issues
+
+
+KeraOS is not made or endorsed by the Debian project, KDE, The Qt Company, Mozilla,
+WineHQ, Valve, GloriousEggroll or Linus Torvalds. Their names and trademarks belong to them.

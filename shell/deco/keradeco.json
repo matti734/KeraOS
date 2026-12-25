@@ -1,0 +1,2 @@
+{ "KPlugin": { "Id": "org.keraos.decoration", "Name": "KeraOS", "Description": "KeraOS window frame", "EnabledByDefault": true, "ServiceTypes": ["org.kde.kdecoration3"] },
+  "org.kde.kdecoration3": { "defaultTheme": "", "themes": false, "blur": false, "recommendedBorderSize": "None" } }

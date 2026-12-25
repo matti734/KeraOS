@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Comment=Write and edit text
+Exec=kera-app notes %f
+Icon=kera-notes
+Categories=Utility;TextEditor;
+Keywords=text;write;editor;
+StartupWMClass=kera-notes
+MimeType=text/plain;text/markdown;

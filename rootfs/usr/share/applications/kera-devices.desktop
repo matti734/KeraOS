@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Device Manager
+Comment=See your hardware
+Exec=kera-app devices
+Icon=kera-devices
+Categories=System;
+Keywords=hardware;drivers;
+StartupWMClass=kera-devices

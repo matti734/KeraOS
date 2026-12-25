@@ -1,4 +1,4 @@
-Source code of the open source software in KeraOS 1.1, build 2512
+Source code of the open source software in KeraOS 1.1, build 2718
 
 package | source package | source version | download page
 adduser | adduser | 3.152 | https://snapshot.debian.org/package/adduser/3.152/
@@ -992,6 +992,7 @@ mesa-libgallium:amd64 | mesa | 25.0.7-2+deb13u1 | https://snapshot.debian.org/pa
 mesa-va-drivers:amd64 | mesa | 25.0.7-2+deb13u1 | https://snapshot.debian.org/package/mesa/25.0.7-2%2Bdeb13u1/
 mesa-vulkan-drivers:amd64 | mesa | 25.0.7-2+deb13u1 | https://snapshot.debian.org/package/mesa/25.0.7-2%2Bdeb13u1/
 milou | milou | 4:6.3.5-1 | https://snapshot.debian.org/package/milou/4:6.3.5-1/
+minisign | minisign | 0.12-1 | https://snapshot.debian.org/package/minisign/0.12-1/
 mokutil | mokutil | 0.7.2-1 | https://snapshot.debian.org/package/mokutil/0.7.2-1/
 mount | util-linux | 2.41.5-0+deb13u1 | https://snapshot.debian.org/package/util-linux/2.41.5-0%2Bdeb13u1/
 nano | nano | 8.4-1+deb13u1 | https://snapshot.debian.org/package/nano/8.4-1%2Bdeb13u1/

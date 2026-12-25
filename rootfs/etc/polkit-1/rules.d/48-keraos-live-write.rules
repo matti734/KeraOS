@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Live session only (the installer removes this file): the live user has no password, so KeraWrite can't ask for one.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" && subject.user == "kera" && subject.local && subject.active &&
+        action.lookup("command_line").indexOf("/usr/lib/keraos/kera-write ") == 0) return polkit.Result.YES;
+});

@@ -1,0 +1,1 @@
+KERNEL=="rfkill", GROUP="netdev", MODE="0664"

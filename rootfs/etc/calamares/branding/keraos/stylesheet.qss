@@ -1,0 +1,26 @@
+* { font-family: "Google Sans Flex"; font-size: 15px; color: @TX@; selection-background-color: @PRI@; selection-color: @INK@; }
+#mainApp, QMainWindow, QDialog, QMessageBox, QWidget { background: @BG@; }
+QLabel, QCheckBox, QRadioButton, QGroupBox { background: transparent; }
+QPushButton, QToolButton { border-radius: 21px; min-height: 26px; padding: 8px 24px; background: @HI@; color: @TX@; border: none; font-weight: 600; }
+QPushButton:hover, QToolButton:hover { background: @PC@; color: @IPC@; }
+QPushButton:default { background: @PRI@; color: @INK@; }
+QPushButton:disabled, QToolButton:disabled { color: @DIM@; background: @CARD@; }
+QLineEdit, QComboBox, QSpinBox, QAbstractSpinBox { border-radius: 20px; min-height: 28px; padding: 6px 18px; border: 2px solid transparent; background: @CARD@; color: @TX@; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 2px solid @PRI@; }
+QComboBox::drop-down { border: none; width: 34px; }
+QComboBox QAbstractItemView, QMenu { background: @HI@; border: none; border-radius: 14px; padding: 6px; }
+QListView, QTreeView, QTableView, QListWidget { background: @CARD@; border: none; border-radius: 24px; padding: 10px; outline: none; }
+QListView::item, QTreeView::item { min-height: 34px; border-radius: 12px; padding: 4px 12px; }
+QListView::item:selected, QTreeView::item:selected { background: @PC@; color: @IPC@; }
+QHeaderView::section { background: @CARD@; color: @DIM@; border: none; padding: 8px; }
+QScrollArea, QTextBrowser, QTextEdit { background: transparent; border: none; }
+QRadioButton { spacing: 14px; padding: 10px 6px; font-size: 16px; }
+QRadioButton::indicator, QCheckBox::indicator { width: 22px; height: 22px; border-radius: 13px; border: 2px solid @DIM@; background: transparent; }
+QCheckBox::indicator { border-radius: 8px; }
+QRadioButton::indicator:checked { border: 7px solid @PRI@; width: 12px; height: 12px; background: @INK@; }
+QCheckBox::indicator:checked { background: @PRI@; border-color: @PRI@; }
+QProgressBar { border-radius: 8px; background: @HI@; text-align: center; color: transparent; min-height: 16px; max-height: 16px; margin: 6px 40px 20px 40px; }
+QProgressBar::chunk { border-radius: 8px; background: @PRI@; }
+QScrollBar:vertical { background: transparent; width: 10px; } QScrollBar::handle:vertical { background: @LN@; border-radius: 5px; min-height: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; height: 0; }
+QToolTip { background: @HI@; color: @TX@; border: none; padding: 6px 10px; }

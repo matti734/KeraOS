@@ -1,0 +1,267 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Runs Windows programs with Wine or Proton, each in its own sandbox. Games go to Proton by themselves.
+
+run-windows FILE.exe|FILE.msi        open a program or installer
+run-windows --app ID LINK            open something an installer added to the start menu
+run-windows --list | --remove ID | --internet ID on|off | --engine ID wine|proton
+
+Every program gets its own Windows drive and a private, empty home. It can see its own folder and the
+"Windows Files" folder in the user's home, and nothing else of the user's.
+"""
+import fcntl, glob, hashlib, json, os, re, shutil, subprocess, sys
+
+HOME = os.path.expanduser("~")
+BASE = os.path.join(HOME, ".local/share/keraos/windows")
+MENU = os.path.join(HOME, ".local/share/applications")
+SHARED = os.path.join(HOME, "Windows Files")
+PROTON = "/usr/lib/proton/proton"
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+# folders that hold the user's own things: only the program file itself is shown from these
+PRIVATE = {HOME} | {os.path.join(HOME, d) for d in ("Desktop", "Documents", "Downloads", "Music", "Pictures", "Public", "Videos", "Templates")}
+
+
+def notify(title, body):
+    subprocess.Popen(["/usr/lib/keraos/notify", "Windows apps", "wine", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def meta(app, new=None):
+    path = os.path.join(BASE, app, "app.json")
+    if new is not None:
+        with open(path, "w") as f:
+            json.dump(new, f)
+        return new
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def sandbox(app, cmd, program=None, cwd=None, wait=True):
+    root = os.path.join(BASE, app)
+    data = os.path.join(root, "data")
+    os.makedirs(data, exist_ok=True)
+    os.makedirs(SHARED, exist_ok=True)
+    a = ["bwrap", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--new-session", "--die-with-parent",
+         "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--ro-bind", "/sys", "/sys",
+         "--tmpfs", "/tmp", "--tmpfs", "/run", "--dir", "/var", "--tmpfs", "/home", "--dir", RUN, "--dir", HOME,
+         "--ro-bind-try", "/run/NetworkManager", "/run/NetworkManager", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
+         "--ro-bind-try", "/run/udev", "/run/udev", "--ro-bind-try", "/tmp/.X11-unix", "/tmp/.X11-unix"]
+    for link in ("bin", "sbin", "lib", "lib64", "lib32"):
+        if os.path.islink("/" + link):
+            a += ["--symlink", os.readlink("/" + link), "/" + link]
+        elif os.path.isdir("/" + link):
+            a += ["--ro-bind", "/" + link, "/" + link]
+    for dev in ["/dev/dri", "/dev/snd", "/dev/input"] + glob.glob("/dev/nvidia*") + glob.glob("/dev/hidraw*"):
+        a += ["--dev-bind-try", dev, dev]
+    wl = os.environ.get("WAYLAND_DISPLAY", "wayland-0")
+    for name in (wl, "pipewire-0", "pulse"):
+        p = name if name.startswith("/") else os.path.join(RUN, name)
+        a += ["--ro-bind-try", p, p]
+    xa = os.environ.get("XAUTHORITY")
+    if xa and os.path.exists(xa):
+        a += ["--ro-bind", xa, xa]
+    a += ["--bind", root, root, "--bind", SHARED, os.path.join(HOME, "Documents")]
+    if program:
+        folder = os.path.dirname(program)
+        inside = os.path.commonpath([folder, SHARED]) == SHARED
+        if inside:
+            a += ["--bind", SHARED, SHARED]
+        elif folder in PRIVATE or folder.count("/") < 2:
+            a += ["--ro-bind", program, program]
+        else:
+            a += ["--bind", folder, folder]
+    if meta(app).get("offline"):
+        a += ["--unshare-net"]
+    cache = os.path.join(data, "cache")
+    env = {"XDG_CACHE_HOME": cache, "MESA_SHADER_CACHE_DIR": cache, "DXVK_STATE_CACHE_PATH": cache, "VKD3D_SHADER_CACHE_PATH": cache,
+           "XDG_DATA_HOME": data, "XDG_CONFIG_HOME": os.path.join(data, "config"), "HOME": HOME,
+           "WINEDEBUG": os.environ.get("WINEDEBUG", "-all")}
+    if engine(app) == "proton" and app != ".template":
+        box = os.path.join(root, "proton")
+        os.makedirs(os.path.join(box, "steam"), exist_ok=True)
+        os.makedirs(cache, exist_ok=True)
+        if not os.path.lexists(box + "/pfx"):
+            os.makedirs(os.path.join(root, "prefix"), exist_ok=True)
+            os.symlink("../prefix", box + "/pfx")  # both engines use the same Windows drive
+        env.update(STEAM_COMPAT_DATA_PATH=box, STEAM_COMPAT_CLIENT_INSTALL_PATH=box + "/steam", SteamAppId="0", SteamGameId="0", PROTON_USE_WOW64="1")
+        if not glob.glob("/dev/dri/renderD*"):
+            env["PROTON_USE_WINED3D"] = "1"
+    else:
+        os.makedirs(cache, exist_ok=True)
+        env["WINEPREFIX"] = os.path.join(root, "prefix")
+    for k in ("DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO"):
+        a += ["--unsetenv", k]
+    for k, v in env.items():
+        a += ["--setenv", k, v]
+    if cwd:
+        a += ["--chdir", cwd]
+    with open(os.path.join(root, "last.log"), "w") as log:
+        return subprocess.run(a + cmd, stdout=log, stderr=log).returncode
+
+
+GAME = re.compile(rb"(?:d3d(?:8|9|10|11|12)(?:_1)?|dxgi|ddraw|vulkan-1|xinput\w*|steam_api(?:64)?|unityplayer)\.dll", re.I)
+
+
+def engine(app):
+    return meta(app).get("engine", "wine")
+
+
+def looks_like_game(program):
+    """Games use the graphics system directly: Direct3D, Vulkan, or an engine that does."""
+    folder = os.path.dirname(program)
+    try:
+        near = " ".join(os.listdir(folder)[:400]).lower()
+        if folder not in PRIVATE and re.search(r"unityplayer\.dll|steam_api|gameassembly|_data\b|\.pak\b|d3dcompiler|galaxy64\.dll", near):
+            return True
+        with open(program, "rb") as f:
+            return bool(GAME.search(f.read(96 << 20)))
+    except OSError:
+        return False
+
+
+def command(app, args):
+    """The shell command that runs args in the app's engine and waits for everything it starts."""
+    if engine(app) == "proton":
+        if args[0] == "msiexec":
+            args = [r"c:\windows\system32\msiexec.exe"] + args[1:]
+        elif not args[0].startswith("/"):  # something from the start menu
+            args = [r"c:\windows\command\start.exe", "/wait"] + args
+        done = 'python3 "$0" waitforexitandrun "$@"; r=$?; WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx" "${0%/*}/files/bin/wineserver" -w; exit $r'
+        return ["sh", "-c", done, PROTON] + args
+    return ["sh", "-c", 'wine "$@"; r=$?; wineserver -w; exit $r', "wine"] + args
+
+
+def template():
+    """One clean Windows drive, copied for every program. On Btrfs the copies take almost no space."""
+    t = os.path.join(BASE, ".template")
+    ver = subprocess.run(["wine", "--version"], capture_output=True, text=True).stdout.strip()
+    if meta(".template").get("wine") == ver:
+        return t
+    notify("Getting Windows support ready", "This happens once and can take a minute.")
+    shutil.rmtree(t, ignore_errors=True)
+    os.makedirs(t)
+    code = sandbox(".template", ["sh", "-c", "WINEDLLOVERRIDES='mscoree,mshtml=' wineboot -i; wineserver -w"])
+    if not os.path.isdir(os.path.join(t, "prefix", "drive_c")):
+        shutil.rmtree(t, ignore_errors=True)
+        raise SystemExit(code or 1)
+    meta(".template", {"wine": ver})
+    return t
+
+
+def prepare(app, name, eng):
+    root = os.path.join(BASE, app)
+    if eng == "proton" and not os.path.isdir(os.path.join(root, "prefix")):
+        os.makedirs(root, exist_ok=True)
+        meta(app, {"name": name, "engine": "proton"})
+        notify("Starting " + name + " with Proton", "The first start takes a little longer.")
+        return root
+    if not os.path.isdir(os.path.join(root, "prefix")):
+        t = template()
+        os.makedirs(root, exist_ok=True)
+        subprocess.run(["cp", "-a", "--reflink=auto", os.path.join(t, "prefix"), root + "/prefix"], check=True)
+        meta(app, {"name": name})
+    return root
+
+
+def import_menu(app):
+    """Copies the start menu entries an installer made into the KeraOS menu."""
+    data = os.path.join(BASE, app, "data")
+    os.makedirs(MENU, exist_ok=True)
+    made = 0
+    for f in glob.glob(data + "/applications/**/*.desktop", recursive=True):
+        with open(f, errors="replace") as h:
+            text = h.read()
+        name = re.search(r"^Name=(.*)$", text, re.M)
+        run = re.search(r"^Exec=.*?wine(?:64)?\s+(.*)$", text, re.M)
+        if not name or not run or re.search(r"uninstall|readme|help|website|licen[cs]e", name.group(1), re.I):
+            continue
+        link = run.group(1).strip()
+        icon = re.search(r"^Icon=(.*)$", text, re.M)
+        pic = "wine"
+        if icon:
+            found = sorted(glob.glob(data + "/icons/**/" + glob.escape(icon.group(1).strip()) + ".*", recursive=True), key=os.path.getsize)
+            pic = found[-1] if found else "wine"
+        out = os.path.join(MENU, "kera-win-%s-%s.desktop" % (app, hashlib.sha1(link.encode()).hexdigest()[:6]))
+        with open(out, "w") as h:
+            h.write("[Desktop Entry]\nType=Application\nName=%s\nComment=Windows app\nExec=/usr/lib/keraos/run-windows --app %s %s\nIcon=%s\nCategories=Utility;\n" % (name.group(1), app, link, pic))
+        made += 1
+        m = meta(app)
+        if m.get("installer"):
+            m.update(name=name.group(1), installer=False)
+            meta(app, m)
+    if made:
+        subprocess.run(["kbuildsycoca6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return made
+
+
+def size(path):
+    n = 0
+    for d, _, files in os.walk(path):
+        for f in files:
+            try:
+                n += os.lstat(os.path.join(d, f)).st_blocks * 512
+            except OSError:
+                pass
+    return "%.1f GB" % (n / 1e9) if n > 1e9 else "%d MB" % (n / 1e6)
+
+
+def main(argv):
+    if not argv:
+        return 2
+    os.makedirs(BASE, exist_ok=True)
+    if argv[0] == "--list":
+        out = []
+        for app in sorted(os.listdir(BASE)):
+            m = meta(app)
+            if not app.startswith(".") and m:
+                out.append({"id": app, "name": m.get("name", app), "offline": bool(m.get("offline")), "engine": m.get("engine", "wine"), "size": size(os.path.join(BASE, app))})
+        print(json.dumps(out))
+        return 0
+    if argv[0] in ("--remove", "--internet", "--engine", "--app") and (len(argv) < 2 or not re.fullmatch(r"[a-z0-9-]+", argv[1])):
+        return 2
+    if argv[0] == "--remove":
+        shutil.rmtree(os.path.join(BASE, argv[1]), ignore_errors=True)
+        for f in glob.glob(os.path.join(MENU, "kera-win-%s-*.desktop" % argv[1])):
+            os.remove(f)
+        return 0
+    if argv[0] == "--internet":
+        m = meta(argv[1])
+        m["offline"] = argv[2] == "off"
+        meta(argv[1], m)
+        return 0
+    if argv[0] == "--engine":
+        if argv[2] not in ("wine", "proton") or not meta(argv[1]):
+            return 2
+        meta(argv[1], dict(meta(argv[1]), engine=argv[2]))
+        return 0
+    if argv[0] == "--app":
+        code = sandbox(argv[1], command(argv[1], argv[2:]))
+        import_menu(argv[1])
+        return code
+
+    program = os.path.realpath(argv[0])
+    name = os.path.basename(program)
+    stem = re.sub(r"\.(exe|msi)$", "", name, flags=re.I)
+    msi = name.lower().endswith(".msi")
+    installer = msi or bool(re.search(r"setup|install", stem, re.I))
+    app = (re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:32] or "app") + "-" + hashlib.sha1(program.encode()).hexdigest()[:6]
+    lock = open(os.path.join(BASE, ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    game = not installer and os.path.exists(PROTON) and looks_like_game(program)
+    root = prepare(app, stem, "proton" if game else "wine")
+    if installer and "installer" not in meta(app):
+        meta(app, dict(meta(app), installer=True))
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    run = ["msiexec", "/i", program] if msi else [program]
+    code = sandbox(app, command(app, run), program, os.path.dirname(program))
+    added = import_menu(app)
+    if installer and added:
+        notify(meta(app).get("name", stem) + " is installed", "You\u2019ll find it in the start menu.")
+    elif code > 125:
+        notify(name + " couldn\u2019t start", "Try the other engine in Settings, Apps. It may not work on KeraOS yet.")
+    return code
+
+
+sys.exit(main(sys.argv[1:]))

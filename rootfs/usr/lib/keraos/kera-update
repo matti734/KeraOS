@@ -1,0 +1,40 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Installs KeraOS and Debian updates. Saves a copy of the system first, checks that the desktop still loads
+# afterwards, and goes back by itself if it doesn't. The last line printed is shown in Settings.
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "$(id -u)" = 0 ] && [ -e /etc/keraos/installed ] || exit 1
+mkdir -p /run/keraos; exec 9>/run/keraos/lock; flock -n 9 || { echo "Another update is already running."; exit 1; }
+L=/var/log/kera-update.log; echo "== $(date)" >> $L; W=$(mktemp -d /var/tmp/kera-update.XXXX); trap 'rm -rf "$W" /run/keraos/progress' EXIT
+say() { echo "$1" > /run/keraos/progress; }
+get() { python3 -c 'import json,sys; print(json.load(open("/run/keraos/update.json")).get(sys.argv[1]) or "")' "$1" 2>/dev/null; }
+say "Looking for updates"; dpkg --configure -a >>$L 2>&1; /usr/lib/keraos/kera-check || { echo "Couldn’t reach the update servers. Nothing changed."; exit 1; }
+B=$(get build); D=$(get debian); [ -z "$B" ] && [ "${D:-0}" = 0 ] && { echo "KeraOS is up to date."; exit 0; }
+if [ -n "$B" ]; then
+  say "Downloading KeraOS"; U=$(get url); S=$(get sig)
+  curl -fsSL --proto '=https' --retry 3 -o "$W/u.kup" "$U" && curl -fsSL --proto '=https' --retry 3 -o "$W/u.kup.minisig" "$S" || { echo "The download didn’t finish. Nothing changed."; exit 1; }
+  # only files signed with the KeraOS key are accepted
+  minisign -Vq -p /usr/share/keraos/update.pub -m "$W/u.kup" -x "$W/u.kup.minisig" >>$L 2>&1 || { echo "This update isn’t signed by KeraOS, so it wasn’t installed."; exit 1; }
+  mkdir "$W/x"; tar -C "$W/x" --zstd -xf "$W/u.kup" >>$L 2>&1 && [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build"])' "$W/x/build.json")" = "$B" ] || { echo "The update file is damaged. Nothing changed."; exit 1; }
+fi
+say "Saving a copy of the system"; HAVE=$(python3 -c 'import json; print(json.load(open("/usr/share/keraos/build.json"))["build"])')
+I=$(/usr/lib/keraos/kera-undo save "Build $HAVE, before an update") || { echo "Couldn’t save a copy of the system, so nothing was changed. Free up some space and try again."; exit 1; }
+back() { say "Going back"; [ -n "$I" ] && /usr/lib/keraos/kera-undo restore "$I" >>$L 2>&1 && { echo "$1 KeraOS went back to how it was. Restart to finish."; exit 1; }; echo "$1 Restart, and report it in Settings > About if something is broken."; exit 1; }
+if [ "${D:-0}" != 0 ]; then
+  say "Installing system parts"
+  apt-get -q -y -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold full-upgrade >>$L 2>&1 || back "The update didn’t work."
+  apt-get clean
+fi
+if [ -n "$B" ]; then
+  say "Installing KeraOS"
+  [ -s "$W/x/packages" ] && { xargs -r apt-get -q -y install < "$W/x/packages" >>$L 2>&1 || back "The update didn’t work."; }
+  cp -a --remove-destination "$W/x/files/." / >>$L 2>&1 || back "The update didn’t work."
+  [ -s "$W/x/remove" ] && while read -r f; do case $f in /usr/*|/etc/*) rm -rf -- "$f";; esac; done < "$W/x/remove"
+  [ -x "$W/x/post" ] && { "$W/x/post" >>$L 2>&1 || back "The update didn’t work."; }
+  systemctl daemon-reload; update-desktop-database -q; fc-cache -f
+fi
+say "Checking the desktop"
+C=$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)
+for b in kera-shell kera-app; do runuser -u "$C" -- /usr/bin/$b --check >>$L 2>&1 || back "This Debian update doesn’t work with KeraOS yet."; done
+rm -f /run/keraos/update /run/keraos/update.json; /usr/lib/keraos/kera-check >/dev/null 2>&1
+echo "Everything is up to date. Restart to finish."

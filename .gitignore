@@ -1,0 +1,5 @@
+__pycache__/
+*.iso
+*.key
+*.qcow2
+build/*.log

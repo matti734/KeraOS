@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs once the shell is on screen: publish the session to D-Bus activated services.
+dbus-update-activation-environment --systemd XDG_DATA_DIRS WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME KDE_FULL_SESSION KDE_SESSION_VERSION XCURSOR_THEME XCURSOR_SIZE MOZ_ENABLE_WAYLAND
+xdg-user-dirs-update
+flatpak remote-add --user --if-not-exists flathub /usr/share/keraos/flathub.flatpakrepo 2>/dev/null &
+# clipboard history
+pkill -u "$(id -u)" -f 'wl-paste --watch' ; setsid -f /usr/lib/keraos/clip watch >/dev/null 2>&1
+# touchpad defaults: tap to click and natural scrolling
+sleep 2; D=org.kde.KWin; P=/org/kde/KWin/InputDevice
+[ -e "$HOME/.config/keraos/touchpad" ] || for d in $(gdbus introspect --session --dest $D --object-path $P -p 2>/dev/null | grep -oE 'event[0-9]+' | sort -u); do
+  gdbus call --session --dest $D --object-path $P/$d --method org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice touchpad 2>/dev/null | grep -q true && for k in tapToClick naturalScroll tapAndDrag; do gdbus call --session --dest $D --object-path $P/$d --method org.freedesktop.DBus.Properties.Set org.kde.KWin.InputDevice $k '<true>' >/dev/null; touch "$HOME/.config/keraos/touchpad"; done
+done; exit 0

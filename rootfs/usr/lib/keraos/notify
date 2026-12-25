@@ -1,0 +1,2 @@
+#!/bin/sh
+exec gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify "$1" 0 "$2" "$3" "$4" '[]' '{}' 6000

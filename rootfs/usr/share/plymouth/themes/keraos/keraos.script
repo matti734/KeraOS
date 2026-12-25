@@ -1,0 +1,65 @@
+// KeraOS boot: the K draws itself, slides left and the name comes out from behind it.
+// Shutdown and restart play the same thing backwards.
+Window.SetBackgroundTopColor(0.071, 0.047, 0.035);
+Window.SetBackgroundBottomColor(0.071, 0.047, 0.035);
+W = Window.GetWidth(); H = Window.GetHeight();
+mode = Plymouth.GetMode();
+off = 0; if (mode == "shutdown" || mode == "reboot") off = 1;
+lx[0] = -4; lx[1] = 69; lx[2] = 134; lx[3] = 179; lx[4] = 245; lx[5] = 335; 
+NAME = 408; KW = 164; GAP = 44;
+LEFT = Math.Int((W - KW - GAP - NAME) / 2);   // where the K rests
+MID = Math.Int((W - KW) / 2);                 // where it draws itself
+CY = Math.Int(H * 0.43);
+for (i = 0; i < 32; i++) kf[i] = Image("k" + i + ".png");
+ks = Sprite(); ks.SetZ(5); ks.SetOpacity(0);
+for (i = 0; i < 6; i++) { ls[i] = Sprite(Image("l" + i + ".png")); ls[i].SetZ(3); ls[i].SetOpacity(0); }
+if (mode == "reboot") label = Image("restart.png"); else if (off) label = Image("off.png"); else label = Image("label.png");
+if (label) { tag = Sprite(label); tag.SetZ(3); tag.SetOpacity(0); }
+if (!off) {
+  track = Image("track.png"); ts = Sprite(track); ts.SetPosition(Math.Int(W / 2) - 130, Math.Int(H * 0.8), 2); ts.SetOpacity(0);
+  fill = Image("fill.png"); fs = Sprite(fill); fs.SetPosition(Math.Int(W / 2) - 130, Math.Int(H * 0.8), 3); fs.SetOpacity(0);
+}
+t = 0; goal = 0; shown = 0;
+fun progress(duration, p) { if (p > goal) goal = p; }
+Plymouth.SetBootProgressFunction(progress);
+// 0..1 position of time x between a and b, eased out
+fun step(x, a, b) { u = (x - a) / (b - a); if (u < 0) u = 0; if (u > 1) u = 1; return 1 - (1 - u) * (1 - u) * (1 - u); }
+fun flat(x, a, b) { u = (x - a) / (b - a); if (u < 0) u = 0; if (u > 1) u = 1; return u; }
+// draw the whole scene at time s (seconds on the boot timeline)
+fun scene(s) {
+  d = flat(s, 0, 1.1);
+  n = Math.Int(d * 32) - 1;
+  if (n < 0) ks.SetOpacity(0); else { ks.SetImage(kf[n]); ks.SetOpacity(1); }
+  m = step(s, 1.1, 1.7);
+  kx = MID + (LEFT - MID) * m;
+  ks.SetPosition(Math.Int(kx), CY - 85, 5);
+  for (i = 0; i < 6; i++) {
+    v = step(s, 1.2 + i * 0.09, 1.65 + i * 0.09);
+    ls[i].SetPosition(Math.Int(LEFT + KW + GAP + lx[i] - (1 - v) * 40), CY - 92, 3);
+    ls[i].SetOpacity(v);
+  }
+  if (label) {
+    v = step(s, 2.05, 2.5);
+    tag.SetPosition(Math.Int(LEFT + KW + GAP + 3 - (1 - v) * 16), CY + 44, 3);
+    tag.SetOpacity(v);
+  }
+}
+fun refresh() {
+  t++;
+  s = t / 50;
+  if (off) {
+    if (s < 0.5) scene(2.6); else scene(2.6 - (s - 0.5) * 1.35);
+    // a slow shutdown: say so quietly instead of leaving an empty screen
+    if (s > 4.5) {
+      tag.SetPosition(Math.Int((W - label.GetWidth()) / 2), CY - 20, 3);
+      tag.SetOpacity(step(s, 4.5, 5.5) * (0.7 + 0.3 * Math.Sin(t / 22)));
+    }
+  } else {
+    scene(s);
+    o = flat(s, 1.3, 1.8);
+    shown += (goal - shown) * 0.08;
+    w = Math.Int(8 + 252 * shown);
+    fs.SetImage(fill.Scale(w, 6)); fs.SetOpacity(o); ts.SetOpacity(o);
+  }
+}
+Plymouth.SetRefreshFunction(refresh);

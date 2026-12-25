@@ -1,0 +1,13 @@
+#!/bin/sh
+# apply-theme dark|light : colour scheme for KDE, GTK and portal-aware apps
+[ "$1" = light ] && S=KeraLight || S=KeraDark
+C="${XDG_CONFIG_HOME:-$HOME/.config}"; mkdir -p "$C/gtk-3.0" "$C/gtk-4.0"
+F=$(sed -n 's/^AnimationDurationFactor=//p' "$C/kdeglobals" 2>/dev/null | head -1); F=${F:-1}
+CT=$(sed -n 's/^cursorTheme=//p' "$C/kcminputrc" 2>/dev/null | head -1); CS=$(sed -n 's/^cursorSize=//p' "$C/kcminputrc" 2>/dev/null | head -1)
+[ "$1" = light ] && { D=0; G=prefer-light; I=breeze; } || { D=1; G=prefer-dark; I=breeze-dark; }
+{ sed "s/^Name=.*//" /usr/share/color-schemes/$S.colors | sed "/^\[General\]/a font=Google Sans Flex,10,-1,5,400,0,0,0,0,0\nmenuFont=Google Sans Flex,10,-1,5,400,0,0,0,0,0\ntoolBarFont=Google Sans Flex,10,-1,5,400,0,0,0,0,0\nsmallestReadableFont=Google Sans Flex,8,-1,5,400,0,0,0,0,0\nfixed=Google Sans Code Monospace,10,-1,5,400,0,0,0,0,0\nTerminalApplication=konsole"
+  printf '\n[Icons]\nTheme=%s\n\n[KDE]\nwidgetStyle=Breeze\nSingleClick=false\nAnimationDurationFactor=%s\nLookAndFeelPackage=org.keraos\n' $I $F; } > "$C/kdeglobals.new" && mv "$C/kdeglobals.new" "$C/kdeglobals"
+for v in 3 4; do printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-font-name=Google Sans Flex 10\ngtk-icon-theme-name=%s\ngtk-decoration-layout=close,minimize,maximize:\ngtk-cursor-theme-name=%s\ngtk-cursor-theme-size=%s\n' $D $I ${CT:-KeraCursor} ${CS:-32} > "$C/gtk-$v.0/settings.ini"; done
+if command -v gsettings >/dev/null; then gsettings set org.gnome.desktop.interface color-scheme $G; gsettings set org.gnome.desktop.wm.preferences button-layout close,minimize,maximize:; gsettings set org.gnome.desktop.interface font-name 'Google Sans Flex 10'; fi 2>/dev/null
+for t in 0 2; do dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:$t int32:0; done
+dbus-send --session --type=signal /KWin org.kde.KWin.reloadConfig; exit 0

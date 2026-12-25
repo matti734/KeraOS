@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Work out sums
+Exec=kera-app calc
+Icon=kera-calc
+Categories=Utility;Calculator;
+Keywords=math;sum;
+StartupWMClass=kera-calc

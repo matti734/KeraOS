@@ -1,0 +1,335 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""The working half of KeraWrite.
+
+kera-write list                              USB drives and memory cards that are safe to erase, as JSON
+kera-write inspect IMAGE                     what kind of image a file is, as JSON
+kera-write fetch URL FILE SIZE SHA256|-      download with resume, then check
+kera-write write IMAGE /dev/X SIZE           as root: write an image and read it back
+kera-write format /dev/X SIZE exfat|fat32 NAME    as root: make a stick usable for files again
+
+Long jobs print "P <step> <done> <total>" while they work, then "OK", or "E <what went wrong>". They stop when standard
+input closes. Only whole USB drives that nothing important is using are ever listed or written, and that is checked
+again as root right before writing, together with the size the person saw.
+"""
+import bz2, fcntl, hashlib, json, lzma, os, re, stat, subprocess, sys, threading, urllib.request, zlib
+
+BLOCK = 4 << 20
+BLKFLSBUF, BLKRRPART = 0x1261, 0x125F
+stopped = threading.Event()
+
+
+class Problem(Exception):
+    pass
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+last = [None]
+
+
+def progress(step, done, total):
+    k = (step, done * 500 // max(1, total))
+    if k != last[0]:
+        last[0] = k
+        say("P", step, done, total)
+
+
+def check_stop():
+    if stopped.is_set():
+        raise Problem("STOPPED")
+
+
+# ---- drives
+def parts(name):
+    base = "/sys/block/" + name
+    return {name} | {e for e in os.listdir(base) if os.path.exists("%s/%s/partition" % (base, e))}
+
+
+def mounts(name):
+    mine, out = parts(name), []
+    for line in read("/proc/self/mounts").splitlines():
+        dev, where = line.split(" ")[:2]
+        real = os.path.realpath(dev.encode().decode("unicode_escape"))
+        if real.startswith("/dev/") and real[5:] in mine:
+            out.append(where.encode().decode("unicode_escape").encode("latin-1", "replace").decode("utf-8", "replace"))
+    return out
+
+
+def safe(name):
+    if not re.fullmatch(r"(sd[a-z]+|mmcblk\d+)", name) or not os.path.isdir("/sys/block/" + name):
+        return False
+    if "/usb" not in os.path.realpath("/sys/block/" + name) or read("/sys/block/%s/ro" % name) == "1":
+        return False
+    if any(not m.startswith(("/media/", "/run/media/", "/mnt")) for m in mounts(name)):
+        return False  # the running system lives there
+    mine = parts(name)
+    if any(line.split()[0].removeprefix("/dev/") in mine for line in read("/proc/swaps").splitlines()[1:]):
+        return False
+    for p in mine:
+        d = "/sys/block/%s/holders" % name if p == name else "/sys/block/%s/%s/holders" % (name, p)
+        if os.path.isdir(d) and os.listdir(d):
+            return False  # part of an encrypted, LVM or RAID volume
+    return True
+
+
+def size_of(name):
+    return int(read("/sys/block/%s/size" % name) or 0) * 512
+
+
+def drives():
+    out = []
+    for n in sorted(os.listdir("/sys/block")):
+        if safe(n) and size_of(n):
+            model = " ".join((read("/sys/block/%s/device/vendor" % n) + " " + read("/sys/block/%s/device/model" % n)).split())
+            out.append({"dev": "/dev/" + n, "name": model or "USB drive", "size": size_of(n), "open": [os.path.basename(m) for m in mounts(n)]})
+    return out
+
+
+def open_drive(dev, size):
+    name = dev.removeprefix("/dev/")
+    try:
+        ok = stat.S_ISBLK(os.lstat(dev).st_mode) and safe(name) and size_of(name) == size
+    except OSError:
+        ok = False
+    if not ok:
+        raise Problem("This isn’t the stick you picked any more. Pick it again.")
+    for m in sorted(mounts(name), key=len, reverse=True):
+        if subprocess.run(["umount", m], capture_output=True).returncode:
+            raise Problem("The stick is in use. Close windows and programs that have it open, then try again.")
+    try:
+        return os.open(dev, os.O_RDWR | os.O_EXCL | os.O_CLOEXEC)
+    except OSError:
+        raise Problem("The stick is in use. Close windows and programs that have it open, then try again.")
+
+
+# ---- images
+def opener(path):
+    """A function that turns compressed blocks into plain ones, or None for a plain image."""
+    low = path.lower()
+    if low.endswith((".xz", ".lzma")):
+        return lzma.LZMADecompressor()
+    if low.endswith((".gz", ".gzip")):
+        return zlib.decompressobj(31)
+    if low.endswith(".bz2"):
+        return bz2.BZ2Decompressor()
+    if low.endswith((".zst", ".zstd")):
+        from compression import zstd
+        return zstd.ZstdDecompressor()
+    return None
+
+
+def inspect(path):
+    size = os.path.getsize(path)
+    packed = opener(path) is not None
+    with open(path, "rb") as f:
+        head = f.read(2 << 20)
+    iso = head[32769:32774] == b"CD001"
+    # an ISO starts a PC from USB only if it also carries a partition table
+    boots = packed or not iso or head[510:512] == b"\x55\xaa"
+    windows = iso and (b"BOOTMGR" in head.upper() or b"MICROSOFT" in head[32768:34816].upper() or b"UDF" in head[32768:65536] and not boots)
+    text = re.search(rb"KeraOS[ \d.A-Za-z]*, build \d+", head)
+    return {"file": path, "size": size, "packed": packed, "iso": iso, "boots": boots, "windows": windows, "label": head[32808:32840].decode("ascii", "replace").strip() if iso else "", "kera": bool(text)}
+
+
+def write(path, dev, size):
+    path = os.path.realpath(path)
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise Problem("This isn’t an image file.")
+    total = os.path.getsize(path)
+    unpack = opener(path)
+    if total < 1 << 20:
+        raise Problem("This image is empty or damaged.")
+    if not unpack and total > size:
+        raise Problem("The stick is too small for this image.")
+    lost = Problem("The stick stopped responding. Plug it straight into the PC, try another port, or use another stick.")
+    fd = open_drive(dev, size)
+    try:
+        with open(path, "rb") as src:
+            zero = bytes(1 << 20)
+            tail = size // 4096 * 4096 - (1 << 20)
+            os.pwrite(fd, zero, max(0, tail))  # old partition tables live at both ends
+            os.pwrite(fd, zero, 0)
+            digest, first, at, have, taken = hashlib.sha256(), None, 0, bytearray(), 0
+            ended = False
+            while not ended or have:
+                check_stop()
+                while len(have) < BLOCK and not ended:
+                    raw = src.read(1 << 20)
+                    taken += len(raw)
+                    ended = not raw
+                    if unpack is None:
+                        have += raw
+                    elif raw:
+                        try:
+                            while raw:  # some files are several packed pieces in a row
+                                have += unpack.decompress(raw)
+                                raw = getattr(unpack, "unused_data", b"") if unpack.eof else b""
+                                if raw:
+                                    unpack = opener(path)
+                        except Exception:
+                            raise Problem("This image is damaged. Download it again.")
+                if unpack is not None and ended and not unpack.eof:
+                    raise Problem("This image is damaged. Download it again.")
+                piece = bytes(have[:BLOCK])
+                del have[:BLOCK]
+                if not piece:
+                    break
+                if at + len(piece) > size:
+                    raise Problem("The stick is too small for this image.")
+                digest.update(piece)
+                try:
+                    if first is None:
+                        first = piece  # written last, so a half-written stick never looks ready
+                    else:
+                        view, off = memoryview(piece), at
+                        while view:
+                            n = os.pwrite(fd, view, off)
+                            view, off = view[n:], off + n
+                    at += len(piece)
+                    if at // BLOCK % 8 == 0:
+                        os.fdatasync(fd)
+                except OSError:
+                    raise lost
+                progress("write", taken, total)
+        try:
+            os.fdatasync(fd)
+            os.pwrite(fd, first, 0)
+            os.fsync(fd)
+            fcntl.ioctl(fd, BLKFLSBUF, 0)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            back, done = hashlib.sha256(), 0
+            while done < at:
+                check_stop()
+                b = os.pread(fd, min(BLOCK, at - done), done)
+                if not b:
+                    raise lost
+                back.update(b)
+                done += len(b)
+                progress("check", done, at)
+        except OSError:
+            raise lost
+        if back.digest() != digest.digest():
+            raise Problem("The stick didn’t keep what was written to it, so it’s probably worn out. Use another stick.")
+        try:
+            fcntl.ioctl(fd, BLKRRPART, 0)
+        except OSError:
+            pass
+    finally:
+        os.close(fd)
+
+
+def make_files_stick(dev, size, kind, name):
+    fd = open_drive(dev, size)
+    label = re.sub(r"[^A-Za-z0-9 _-]", "", name)[:11].strip() or "USB"
+    try:
+        os.pwrite(fd, bytes(1 << 20), 0)
+        os.pwrite(fd, bytes(1 << 20), max(0, size // 4096 * 4096 - (1 << 20)))
+        os.fsync(fd)
+    except OSError:
+        raise Problem("The stick stopped responding. Try another port, or use another stick.")
+    finally:
+        os.close(fd)
+    code = "7" if kind == "exfat" else "c"
+    subprocess.run(["sfdisk", "-q", "--wipe", "always", "--wipe-partitions", "always", dev], input="label: dos\nstart=1MiB, type=%s\n" % code, text=True, capture_output=True)
+    subprocess.run(["udevadm", "settle", "-t", "10"])
+    part = dev + ("p1" if dev[-1].isdigit() else "1")
+    cmd = ["mkfs.exfat", "-L", label, part] if kind == "exfat" else ["mkfs.vfat", "-F", "32", "-n", label.upper(), part]
+    if subprocess.run(cmd, capture_output=True).returncode:
+        raise Problem("The stick couldn’t be set up. Unplug it, plug it in again and retry.")
+    os.sync()
+
+
+def fetch(url, dest, size, sha):
+    if not url.startswith("https://github.com/matti734/KeraOS/releases/download/"):
+        raise Problem("Only KeraOS releases can be downloaded here.")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    part, tries = dest + ".part", 0
+    if not (os.path.exists(dest) and os.path.getsize(dest) == size):
+        while True:
+            have = os.path.getsize(part) if os.path.exists(part) else 0
+            if have > size:
+                os.remove(part)
+                have = 0
+            if have == size:
+                break
+            check_stop()
+            try:
+                q = urllib.request.Request(url, headers={"User-Agent": "KeraWrite", **({"Range": "bytes=%d-" % have} if have else {})})
+                with urllib.request.urlopen(q, timeout=40) as r, open(part, "ab" if r.status == 206 else "wb") as f:
+                    if r.status != 206:
+                        have = 0
+                    while b := r.read(256 << 10):
+                        check_stop()
+                        try:
+                            f.write(b)
+                        except OSError:
+                            raise Problem("There isn’t enough free space for the download.")
+                        have += len(b)
+                        tries = 0
+                        progress("download", have, size)
+            except (OSError, ValueError):
+                pass
+            if have < size:
+                tries += 1
+                if tries > 6:
+                    raise Problem("The download keeps stopping. Check your internet connection. It carries on from here next time.")
+                stopped.wait(tries)
+        os.replace(part, dest)
+    h, done = hashlib.sha256(), 0
+    with open(dest, "rb") as f:
+        while b := f.read(1 << 20):
+            check_stop()
+            h.update(b)
+            done += len(b)
+            progress("verify", done, size)
+    if sha != "-" and h.hexdigest() != sha:
+        os.remove(dest)
+        raise Problem("The download arrived damaged. Try again.")
+
+
+def main(a):
+    if a[:1] == ["list"]:
+        print(json.dumps(drives()))
+        return 0
+    if a[:1] == ["inspect"] and len(a) == 2:
+        try:
+            print(json.dumps(inspect(a[1])))
+            return 0
+        except OSError:
+            return 1
+    jobs = {("write", 4): lambda: write(a[1], a[2], int(a[3])), ("format", 5): lambda: make_files_stick(a[1], int(a[2]), a[3], a[4]), ("fetch", 5): lambda: fetch(a[1], a[2], int(a[3]), a[4].lower())}
+    job = jobs.get((a[0] if a else "", len(a)))
+    if not job or (a[0] == "format" and a[3] not in ("exfat", "fat32")) or (a[0] != "fetch" and os.geteuid()):
+        return 2
+
+    def watch():
+        while os.read(0, 16):  # unbuffered: Python must be able to exit while this waits
+            pass
+        stopped.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        job()
+        say("OK")
+        return 0
+    except Problem as e:
+        say("E", e)
+    except OSError as e:
+        say("E", "Something went wrong: %s" % (e.strerror or e))
+    return 1
+
+
+code = main(sys.argv[1:])
+sys.stdout.flush()
+os._exit(code)

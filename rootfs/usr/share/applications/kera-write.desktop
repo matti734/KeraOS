@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=KeraWrite
+Comment=Write ISOs and other images to a USB stick
+Keywords=usb;iso;img;stick;flash;burn;bootable;rufus;etcher;format;
+Exec=/usr/bin/kera-app write %f
+Icon=kera-write
+Categories=System;Utility;Qt;
+MimeType=application/x-cd-image;application/vnd.efi.iso;application/x-iso9660-image;application/x-raw-disk-image;application/vnd.efi.img;application/x-raw-disk-image-xz-compressed;

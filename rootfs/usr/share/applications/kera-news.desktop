@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=What’s new
+Exec=/usr/bin/kera-app news
+Icon=kera-settings
+NoDisplay=true

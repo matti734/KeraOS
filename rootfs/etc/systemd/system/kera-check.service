@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for KeraOS updates
+ConditionPathExists=/etc/keraos/installed
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStartPre=-/usr/lib/keraos/kera-undo tidy
+ExecStart=/usr/lib/keraos/kera-check
+SuccessExitStatus=1
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=KeraOS rescue
+Exec=/usr/bin/kera-app rescue
+Icon=kera-settings
+NoDisplay=true

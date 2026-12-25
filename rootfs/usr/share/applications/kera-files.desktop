@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse your files
+Exec=kera-app files %u
+Icon=kera-files
+Categories=System;FileManager;
+Keywords=folder;explorer;
+StartupWMClass=kera-files
+MimeType=inode/directory;

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Clipboard history: clip watch | store | list | use ID | pic ID | wipe. Lives in memory and is gone after signing out.
+export CLIPHIST_DB_PATH="$XDG_RUNTIME_DIR/kera-clip.db" CLIPHIST_MAX_ITEMS=60
+umask 077
+put() { cliphist decode "$1" > "$XDG_RUNTIME_DIR/kera-clip.tmp" || return 1
+  if cliphist list | grep -m1 "^$1	" | grep -q 'binary data'; then wl-copy -t image/png < "$XDG_RUNTIME_DIR/kera-clip.tmp"; else wl-copy < "$XDG_RUNTIME_DIR/kera-clip.tmp"; fi; rm -f "$XDG_RUNTIME_DIR/kera-clip.tmp"; }
+case $1 in
+watch) exec wl-paste --watch "$0" store;;
+store) case $CLIPBOARD_STATE in
+  sensitive) exit 0;;  # passwords from password managers are never kept
+  nil|clear) id=$(cliphist list | head -1 | cut -f1); [ -n "$id" ] && put "$id";;  # the app was closed: keep what it copied
+  *) exec cliphist store;; esac;;
+list) cliphist list | head -40;;
+use) put "$2";;
+pic) f="$XDG_RUNTIME_DIR/kera-clip-$2.png"; [ -s "$f" ] || cliphist decode "$2" > "$f"; echo "$f";;
+wipe) cliphist wipe; wl-copy --clear; rm -f "$XDG_RUNTIME_DIR"/kera-clip-*.png;;
+esac

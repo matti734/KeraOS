@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""window-effects wobbly|genie 0/1 | speed FACTOR | cursor THEME SIZE | restore"""
+import configparser, json, os, subprocess, sys
+
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def edit(name, group, values):
+    path = os.path.join(CONF, name)
+    c = configparser.RawConfigParser(strict=False, delimiters=("=",))
+    c.optionxform = str
+    try:
+        c.read(path)
+    except configparser.Error:
+        pass
+    if not c.has_section(group):
+        c.add_section(group)
+    for k, v in values.items():
+        c.set(group, k, v)
+    os.makedirs(CONF, exist_ok=True)
+    with open(path, "w") as f:
+        c.write(f, space_around_delimiters=False)
+
+
+def bus(*args):
+    # dbus-send sends a signal unless told otherwise, and KWin only acts on real calls
+    kind = [] if args[0].startswith("--type") else ["--type=method_call", "--print-reply"]
+    subprocess.run(["dbus-send", "--session", *kind, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def effect(name, on):
+    bus("--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects." + ("loadEffect" if on else "unloadEffect"), "string:" + name)
+
+
+def apply(kind, args):
+    if kind == "wobbly":
+        on = args[0] == "1"
+        edit("kwinrc", "Plugins", {"wobblywindowsEnabled": "true" if on else "false"})
+        effect("wobblywindows", on)
+    elif kind == "genie":
+        on = args[0] == "1"
+        edit("kwinrc", "Plugins", {"magiclampEnabled": "true" if on else "false", "squashEnabled": "false"})
+        effect("magiclamp", on)
+    elif kind == "speed":
+        edit("kdeglobals", "KDE", {"AnimationDurationFactor": str(float(args[0]))})
+        bus("--type=signal", "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange", "int32:3", "int32:0")
+        bus("--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+    elif kind == "cursor":
+        theme, size = args[0], str(int(args[1]))
+        edit("kcminputrc", "Mouse", {"cursorTheme": theme, "cursorSize": size})
+        for v in ("gtk-3.0", "gtk-4.0"):
+            os.makedirs(os.path.join(CONF, v), exist_ok=True)
+            edit(v + "/settings.ini", "Settings", {"gtk-cursor-theme-name": theme, "gtk-cursor-theme-size": size})
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme], stderr=subprocess.DEVNULL)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", size], stderr=subprocess.DEVNULL)
+        bus("--type=signal", "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange", "int32:5", "int32:0")
+        bus("--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+
+
+apply(sys.argv[1], sys.argv[2:])

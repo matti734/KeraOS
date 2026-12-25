@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Change how KeraOS works
+Exec=kera-app settings
+Icon=kera-settings
+Categories=Settings;
+Keywords=wifi;bluetooth;display;sound;
+StartupWMClass=kera-settings

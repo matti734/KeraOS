@@ -1,0 +1,7 @@
+[Desktop Entry]
+DefaultProfile=KeraOS.profile
+[MainWindow]
+MenuBar=Disabled
+ToolBarsMovable=Disabled
+[KonsoleWindow]
+ShowMenuBarByDefault=false

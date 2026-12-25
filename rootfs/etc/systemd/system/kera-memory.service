@@ -1,0 +1,10 @@
+[Unit]
+Description=KeraOS compressed memory
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/keraos/kera-memory
+[Install]
+WantedBy=multi-user.target

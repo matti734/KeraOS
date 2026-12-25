@@ -1,0 +1,14 @@
+systemd-sysv libglib2.0-bin gsettings-desktop-schemas dbus dbus-user-session libpam-systemd polkitd pkexec sudo locales console-setup keyboard-configuration tzdata ca-certificates curl nano less kmod udev procps iproute2 iputils-ping pciutils usbutils xz-utils unzip systemd-timesyncd zstd libpolkit-qt6-1-1
+initramfs-tools live-boot live-boot-initramfs-tools
+network-manager wpasupplicant wireless-regdb bluez rfkill upower udisks2 power-profiles-daemon
+pipewire pipewire-pulse pipewire-alsa wireplumber alsa-ucm-conf libspa-0.2-bluetooth
+kwin-wayland kwin-common kwin-data kwin-addons xwayland breeze-icon-theme breeze-cursor-theme kde-style-breeze plasma-integration qt6-wayland plasma-keyboard libkf6config-bin
+mesa-vulkan-drivers libgl1-mesa-dri libegl1 mesa-va-drivers intel-media-va-driver
+milou qml6-module-org-kde-kcmutils rtkit layer-shell-qt qml6-module-org-kde-layershell libtaskmanager6 libkf6windowsystem6 libkf6globalaccel6 libkf6service6 kglobalacceld
+qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-effects qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtcore qt6-svg-plugins qt6-image-formats-plugins
+libkscreen-bin xdg-desktop-portal xdg-desktop-portal-kde xdg-utils xdg-user-dirs shared-mime-info desktop-file-utils polkit-kde-agent-1
+konsole kwrite plymouth plymouth-themes fonts-noto-core fonts-noto-color-emoji
+wine wine64 wine-binfmt flatpak
+linux-image-amd64 firefox firmware-iwlwifi firmware-intel-graphics firmware-intel-misc firmware-sof-signed firmware-realtek firmware-atheros firmware-mediatek firmware-amd-graphics
+wl-clipboard cliphist bubblewrap minisign cups cups-client cups-filters ipp-usb avahi-daemon libnss-mdns python3
+calamares calamares-settings-debian ffmpeg qml6-module-qtmultimedia qml6-module-qtquick-dialogs grub-efi-amd64-signed shim-signed grub-pc-bin grub2-common efibootmgr os-prober dosfstools ntfs-3g e2fsprogs btrfs-progs squashfs-tools exfatprogs fdisk libgles2

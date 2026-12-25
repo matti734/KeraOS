@@ -1,0 +1,21 @@
+#!/bin/sh
+# KeraOS session: KWin (Wayland) + kera-shell
+export XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=KeraOS XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6
+export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=kde QT_AUTO_SCREEN_SCALE_FACTOR=0 MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=5000
+CT=$(sed -n 's/^cursorTheme=//p' "$HOME/.config/kcminputrc" 2>/dev/null | head -1); CS=$(sed -n 's/^cursorSize=//p' "$HOME/.config/kcminputrc" 2>/dev/null | head -1)
+if [ -z "$CT" ]; then CT=KeraCursor CS=32; mkdir -p "$HOME/.config"; printf '[Mouse]\ncursorTheme=KeraCursor\ncursorSize=32\n' >> "$HOME/.config/kcminputrc"; fi
+export XCURSOR_THEME="$CT" XCURSOR_SIZE="${CS:-32}" QML_DISK_CACHE_PATH="$HOME/.cache/kera-qml"
+export MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
+# keep the file-dialog and screen-sharing service asleep until an app needs it
+export QT_NO_XDG_DESKTOP_PORTAL=1
+# The on-screen keyboard takes a lot of memory. "auto" starts it on tablets and 2-in-1 PCs only; Settings can turn it on or off.
+OSK=$(sed -n 's/.*"osk": *"\([a-z]*\)".*/\1/p' "$HOME/.config/keraos/prefs.json" 2>/dev/null | head -1)
+case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null) in 11|30|31|32) T=1;; *) T=;; esac
+grep -qs 'ID_INPUT_TOUCHSCREEN=1' /run/udev/data/* || T=
+if [ "$OSK" = on ] || { [ "$OSK" != off ] && [ -n "$T" ]; }; then kwriteconfig6 --file kwinrc --group Wayland --key InputMethod /usr/share/applications/org.kde.plasma.keyboard.desktop
+else kwriteconfig6 --file kwinrc --group Wayland --key InputMethod ""; fi
+# apps from the Store
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+[ -f "$HOME/.config/kdeglobals" ] || /usr/lib/keraos/apply-theme dark
+exec kwin_wayland_wrapper --xwayland --no-lockscreen --exit-with-session=/usr/lib/keraos/shell-loop

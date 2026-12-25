@@ -1,0 +1,4 @@
+#!/bin/sh
+# Adds "Go back to an earlier KeraOS" to the startup menu.
+[ -x /usr/lib/keraos/kera-undo ] && /usr/lib/keraos/kera-undo menu
+exit 0
