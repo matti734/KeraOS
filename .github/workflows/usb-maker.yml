@@ -1,0 +1,33 @@
+name: KeraOS USB Maker
+on:
+  push:
+    branches: [main]
+    paths: ["usb-maker/**", ".github/workflows/usb-maker.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults: { run: { working-directory: usb-maker } }
+    env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: Copy-Item target/release/keraos-usb-maker.exe KeraOS-USB-Maker.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: KeraOS-USB-Maker-Windows, path: usb-maker/KeraOS-USB-Maker.exe, if-no-files-found: error }
+  linux:
+    name: Linux
+    runs-on: ubuntu-22.04
+    defaults: { run: { working-directory: usb-maker } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - run: cp target/release/keraos-usb-maker KeraOS-USB-Maker && tar -czf KeraOS-USB-Maker-linux.tar.gz KeraOS-USB-Maker
+      - uses: actions/upload-artifact@v4
+        with: { name: KeraOS-USB-Maker-Linux, path: usb-maker/KeraOS-USB-Maker-linux.tar.gz, if-no-files-found: error }

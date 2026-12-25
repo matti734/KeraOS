@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { Palette, ScrollView } from "std-widgets.slint";
+import "../assets/KeraText.ttf";
+import "../assets/KeraSemi.ttf";
+import "../assets/KeraBold.ttf";
+
+export struct Version { title: string, sub: string, size: string, stable: bool, head: string }
+export struct Stick { name: string, sub: string, size: string, fits: bool, big: bool }
+
+export global Look {
+    in property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> bg: dark ? #19120e : #fff8f5;
+    out property <color> card: dark ? #251d18 : #fbece2;
+    out property <color> high: dark ? #302721 : #f5e4d9;
+    out property <color> text: dark ? #f3dfd4 : #231a14;
+    out property <color> dim: dark ? #d3bdb0 : #5b4a40;
+    out property <color> main: dark ? #ff9d57 : #b94700;
+    out property <color> on-main: dark ? #481f00 : #ffffff;
+    out property <color> pick: dark ? #6b2f00 : #ffdbc7;
+    out property <color> on-pick: dark ? #ffdbc7 : #371000;
+    out property <color> bad: dark ? #ffb4a9 : #a32012;
+}
+component T inherits Text { font-family: "KeraText"; font-size: 15px; color: Look.text; vertical-alignment: center; }
+component Semi inherits T { font-family: "KeraSemi"; }
+component Head inherits T { font-family: "KeraBold"; }
+
+component Key inherits Rectangle {
+    in property <string> label; in property <bool> main; in property <bool> enabled: true; callback hit();
+    height: 48px; width: t.preferred-width + 52px; opacity: enabled ? 1 : 0.42;
+    border-radius: a.pressed ? 15px : 24px; animate border-radius { duration: 140ms; easing: ease-out; }
+    background: main ? Look.main : a.has-hover && enabled ? Look.pick : Look.high; animate background { duration: 120ms; }
+    border-width: f.has-focus ? 2px : 0px; border-color: Look.text;
+    accessible-role: button; accessible-label: label; accessible-enabled: enabled; accessible-action-default => { if (root.enabled) { root.hit(); } }
+    f := FocusScope { enabled: root.enabled; key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.hit(); return accept; } reject } }
+    t := Semi { x: 26px; height: 100%; text: root.label; font-size: 16px; color: root.main ? Look.on-main : Look.text; }
+    a := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.hit(); } }
+}
+component Row inherits Rectangle {
+    in property <string> title; in property <string> sub; in property <string> side; in property <bool> on; in property <bool> off; in property <string> tag; callback hit();
+    height: 70px; border-radius: 22px; opacity: off ? 0.5 : 1;
+    background: on ? Look.pick : a.has-hover && !off ? Look.high : Look.card; animate background { duration: 140ms; }
+    border-width: on ? 3px : f.has-focus ? 2px : 0px; border-color: on ? Look.main : Look.text;
+    accessible-role: radio-button; accessible-label: title + ", " + sub + ", " + side; accessible-checked: on; accessible-action-default => { if (!root.off) { root.hit(); } }
+    f := FocusScope { enabled: !root.off; key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.hit(); return accept; } reject } }
+    Semi { x: 20px; y: 12px; height: 24px; width: parent.width - 120px; text: root.title; font-size: 16px; overflow: elide; color: root.on ? Look.on-pick : Look.text; }
+    T { x: 20px; y: 36px; height: 20px; width: parent.width - 120px; text: root.sub; font-size: 13px; overflow: elide; color: root.on ? Look.on-pick : Look.dim; }
+    Semi { x: parent.width - self.width - 20px; width: 90px; height: 100%; horizontal-alignment: right; text: root.side; font-size: 14px; color: root.on ? Look.on-pick : Look.dim; }
+    a := TouchArea { enabled: !root.off; mouse-cursor: pointer; clicked => { root.hit(); } }
+}
+component Step inherits Rectangle {
+    in property <string> label; in property <int> n; in property <int> now;
+    height: 40px; border-radius: 20px; background: now == n ? Look.pick : transparent; animate background { duration: 200ms; }
+    HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 10px;
+        Semi { width: 16px; horizontal-alignment: center; text: root.now > root.n ? "✓" : root.n + 1; color: root.now > root.n ? Look.main : root.now == root.n ? Look.on-pick : Look.dim; }
+        Semi { text: root.label; font-size: 14px; color: root.now == root.n ? Look.on-pick : Look.dim; } }
+}
+
+export component App inherits Window {
+    title: "KeraOS USB Maker"; icon: @image-url("../assets/icon.png");
+    preferred-width: 920px; preferred-height: 640px; min-width: 760px; min-height: 560px; background: Look.bg; default-font-family: "KeraText";
+    in property <[Version]> versions; in property <[Stick]> sticks;
+    in-out property <int> version: -1; in-out property <int> stick: -1;
+    in property <string> local; in property <bool> looking: true; in property <string> trouble;
+    in property <bool> has-stable;
+    // 0 choose, 1 confirm, 2 working, 3 done, 4 failed
+    in-out property <int> page; in property <int> step; in property <float> part; in property <string> note; in property <string> error;
+    callback refresh(); callback browse(); callback forget-local(); callback go(); callback cancel(); callback quit();
+    property <bool> ready: (version >= 0 || local != "") && stick >= 0 && stick < sticks.length && sticks[stick].fits;
+
+    if page <= 1: Rectangle {
+        Image { x: 32px; y: 26px; width: 44px; height: 44px; source: Look.dark ? @image-url("../assets/k-dark.svg") : @image-url("../assets/k-light.svg"); accessible-role: none; }
+        Head { x: 90px; y: 24px; height: 28px; text: "KeraOS USB Maker"; font-size: 23px; }
+        T { x: 90px; y: 51px; height: 22px; text: "Pick a version and a stick. The app does the rest."; color: Look.dim; font-size: 14px; }
+        Key { x: parent.width - self.width - 32px; y: 24px; height: 44px; label: "Refresh"; hit => { root.refresh(); } }
+        HorizontalLayout { x: 32px; y: 96px; width: parent.width - 64px; height: parent.height - 96px - 100px; spacing: 24px;
+            Rectangle { horizontal-stretch: 1; preferred-width: 0px;
+                Head { x: 6px; y: 0; height: 30px; text: "Version"; font-size: 17px; }
+                ScrollView { y: 38px; height: parent.height - 38px - 60px; width: 100%; content-width: self.visible-width;
+                    VerticalLayout { alignment: start; spacing: 6px; padding-right: 10px;
+                        if root.local != "": Row { title: root.local; sub: "The ISO you picked"; side: "Remove"; on: true; hit => { root.forget-local(); } }
+                        if root.looking: T { height: 60px; text: "Looking for versions on GitHub…"; color: Look.dim; }
+                        if root.trouble != "" && !root.looking: T { text: root.trouble; wrap: word-wrap; color: Look.bad; }
+                        if !root.looking && root.trouble == "" && !root.has-stable: Rectangle { height: st.preferred-height + 24px; border-radius: 20px; background: Look.card; st := T { x: 18px; y: 12px; width: parent.width - 36px; wrap: word-wrap; font-size: 14px; color: Look.dim; text: "There’s no stable KeraOS yet. Pre-releases work, but can have bugs."; } }
+                        for v[i] in root.versions: VerticalLayout { spacing: 6px;
+                            if v.head != "": HorizontalLayout { padding-left: 8px; Semi { height: 28px; text: v.head; font-size: 13px; color: Look.main; } }
+                            Row { title: v.title; sub: v.sub; side: v.size; on: root.local == "" && root.version == i; hit => { root.forget-local(); root.version = i; } } } } }
+                Key { x: 0; y: parent.height - 48px; label: "Use an ISO I have"; hit => { root.browse(); } } }
+            Rectangle { horizontal-stretch: 1; preferred-width: 0px;
+                Head { x: 6px; y: 0; height: 30px; text: "USB stick"; font-size: 17px; }
+                ScrollView { y: 38px; height: parent.height - 38px; width: 100%; content-width: self.visible-width;
+                    VerticalLayout { alignment: start; spacing: 6px; padding-right: 10px;
+                        if root.sticks.length == 0: Rectangle { height: 132px; border-radius: 24px; background: Look.card; Semi { y: 38px; height: 26px; width: 100%; horizontal-alignment: center; text: "Plug in a USB stick"; font-size: 17px; } T { y: 66px; height: 24px; width: 100%; horizontal-alignment: center; text: "4 GB or larger. It shows up here by itself."; color: Look.dim; font-size: 14px; } }
+                        for s[i] in root.sticks: Row { title: s.name; sub: !s.fits ? "Too small" : s.big ? s.sub + " · This looks like a hard drive" : s.sub; side: s.size; off: !s.fits; on: root.stick == i; hit => { root.stick = i; } } } } } }
+        Rectangle { y: parent.height - 84px; height: 84px; background: Look.bg;
+            T { x: 38px; y: 8px; height: 52px; width: parent.width - go.width - 100px; wrap: word-wrap; font-size: 14px; color: Look.dim; text: "Everything on the stick will be erased."; }
+            go := Key { x: parent.width - self.width - 32px; y: 8px; height: 54px; main: true; enabled: root.ready; label: "Make the stick"; hit => { root.page = 1; } } } }
+
+    if page == 1: Rectangle { background: #000000a0; TouchArea { }
+        Rectangle { width: min(parent.width - 48px, 520px); height: cl.preferred-height; border-radius: 32px; background: Look.bg;
+            cl := VerticalLayout { padding: 30px; spacing: 12px;
+                Head { text: root.stick >= 0 && root.stick < root.sticks.length ? "Erase " + root.sticks[root.stick].name + "?" : "Plug the stick in again"; font-size: 25px; wrap: word-wrap; }
+                T { text: root.stick >= 0 && root.stick < root.sticks.length ? "All files on this " + root.sticks[root.stick].size + " drive (" + root.sticks[root.stick].sub + ") will be gone for good." : "It isn’t connected any more."; wrap: word-wrap; font-size: 16px; }
+                if root.stick >= 0 && root.stick < root.sticks.length && root.sticks[root.stick].big: Semi { text: "This looks like a hard drive, not a stick. Check that you don’t need what’s on it."; wrap: word-wrap; color: Look.bad; }
+                Rectangle { height: 8px; }
+                HorizontalLayout { spacing: 10px; alignment: end; Key { label: "Cancel"; hit => { root.page = 0; } } Key { main: true; label: "Erase and write"; enabled: root.ready; hit => { root.go(); } } } } } }
+
+    if page == 2: Rectangle {
+        HorizontalLayout { x: 40px; y: 34px; width: parent.width - 80px; height: 40px; spacing: 4px; alignment: start; Step { n: 0; now: root.step; label: "Download"; } Step { n: 1; now: root.step; label: "Check"; } Step { n: 2; now: root.step; label: "Write"; } Step { n: 3; now: root.step; label: "Check the stick"; } }
+        VerticalLayout { x: 56px; width: parent.width - 112px; y: (parent.height - self.preferred-height) / 2; height: self.preferred-height; spacing: 8px;
+            Head { text: floor(root.part * 100) + "%"; font-size: 116px; }
+            Semi { text: root.step == 0 ? "Downloading KeraOS" : root.step == 1 ? "Checking the download" : root.step == 2 ? "Writing the stick" : "Reading the stick back"; font-size: 25px; }
+            T { text: root.note; color: Look.dim; font-size: 16px; wrap: word-wrap; }
+            Rectangle { height: 14px; }
+            Rectangle { height: 16px; border-radius: 8px; background: Look.high; Rectangle { x: 0; width: max(16px, parent.width * root.part); border-radius: 8px; background: Look.main; animate width { duration: 200ms; } } } }
+        T { x: 56px; y: parent.height - 82px; height: 52px; width: parent.width - 280px; wrap: word-wrap; color: Look.dim; font-size: 14px; text: root.step >= 2 ? "Don’t take the stick out yet." : "The stick hasn’t been touched yet."; }
+        Key { x: parent.width - self.width - 40px; y: parent.height - 82px; label: "Stop"; hit => { root.cancel(); } } }
+
+    if page >= 3: Rectangle {
+        VerticalLayout { x: 56px; width: min(parent.width - 112px, 660px); y: (parent.height - self.preferred-height) / 2 - 20px; height: self.preferred-height; spacing: 12px;
+            Rectangle { height: 84px; Rectangle { x: 0; width: 84px; height: 84px; border-radius: 28px; background: root.page == 3 ? Look.main : Look.high; Head { width: 100%; height: 100%; horizontal-alignment: center; text: root.page == 3 ? "✓" : "!"; font-size: 44px; color: root.page == 3 ? Look.on-main : Look.bad; } } }
+            Head { text: root.page == 3 ? "Your stick is ready" : "That didn’t work"; font-size: 40px; }
+            T { text: root.page == 3 ? "Every byte was read back and matches. You can take it out now." : root.error; font-size: 17px; wrap: word-wrap; }
+            if root.page == 3: T { text: "To start KeraOS: turn the PC off, plug the stick in, turn it on and press the startup menu key straight away. It’s usually F12, F9, F8 or Esc. On older PCs, use a black USB port on the back."; color: Look.dim; font-size: 15px; wrap: word-wrap; } }
+        HorizontalLayout { x: 40px; width: parent.width - 80px; y: parent.height - 82px; height: 48px; spacing: 10px; alignment: end; Key { label: root.page == 3 ? "Make another" : "Back"; hit => { root.page = 0; root.refresh(); } } Key { main: true; label: "Close"; hit => { root.quit(); } } } }
+}
