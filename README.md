@@ -7,9 +7,11 @@
 
 <p align="center">A desktop OS with frosted glass, its own shell and apps, and support for Windows and Linux programs.</p>
 
-<p align="center"><a href="https://github.com/matti734/KeraOS/releases/tag/v1.1"><b>Download KeraOS 1.1 "Phoenix"</b></a> · <a href="https://github.com/matti734/KeraOS/releases/tag/v2.0-alpha">Try KeraOS 2 "Horizon" Alpha</a></p>
+<p align="center"><a href="https://github.com/matti734/KeraOS/releases"><b>Download KeraOS 1.1 "Phoenix"</b></a> · <a href="https://github.com/matti734/KeraOS/releases">Try KeraOS 2 "Horizon" Alpha</a></p>
 
 ## Which one?
+
+Each version is on the [Releases](https://github.com/matti734/KeraOS/releases) page once its ISO is up.
 
 | | KeraOS 1.1 "Phoenix" | KeraOS 2 "Horizon" |
 |---|---|---|
